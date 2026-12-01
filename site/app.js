@@ -22,6 +22,19 @@
   const prettyDate = day => new Date(E.dateStrFromDay(day) + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') };
   const todayNum = () => E.dayFromDateStr(nyDate());
+  const idle = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 300));
+
+  // ---------- phone niceties ----------
+  // A short buzz on phones that support it (Android). Skipped when the player asks for less motion.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function buzz(pattern) { if (calm.matches || !navigator.vibrate || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return; try { navigator.vibrate(pattern) } catch (_) { } }
+  // Keep the screen awake while a board is in play: a phone that dims mid-round costs clock time.
+  let wake = null;
+  async function keepAwake(on) {
+    if (!on) { if (wake) { wake.release().catch(() => { }); wake = null } return }
+    if (wake || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+    try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null }) } catch (_) { }
+  }
 
   // ---------- server ----------
   // Demo mode runs the same server code in the browser over localStorage.
@@ -60,6 +73,8 @@
   function showOnly(id) {
     ['startScreen', 'playScreen', 'waitScreen', 'resultsScreen'].forEach(s => $(s).hidden = s !== id);
     document.body.classList.toggle('in-play', id === 'playScreen');
+    keepAwake(id === 'playScreen');
+    if (id === 'playScreen') armBack(); else if (!sheetOpen()) unwindBack();
     if (id !== 'resultsScreen') clearInterval(nextTick);
     scrollTo(0, 0);
     if (id === 'playScreen') fit();
@@ -71,6 +86,10 @@
     S.best = solved.get(P.day); S.par = S.best.score;
   }
   function loadDay(day) { if (!S.P || S.P.day !== day) usePuzzle(E.puzzle(day)) }
+  // Solving takes a noticeable moment on a phone, so do it while the player is reading, not after they tap.
+  const presolve = day => idle(() => { if (!solved.has(day)) { const P = E.puzzle(day); solved.set(day, E.solve(P.board, P.chars, P.seed, 60)) } });
+  let practiceDay = 0;
+  const nextPractice = () => { practiceDay = 100000 + Math.floor(Math.random() * 9000); presolve(practiceDay) };
   function wait(msg, retry) {
     showOnly('waitScreen'); $('waitMsg').textContent = msg;
     $('retryBtn').hidden = !retry; $('retryBtn').onclick = retry || null;
@@ -141,8 +160,10 @@
     const B = S.P.board, byId = S.P.byId, fc = id => face(id, rot);
     bd.innerHTML = '';
     bd.classList.toggle('readonly', !interactive);
-    bd.style.gridTemplateColumns = `repeat(${4 * B.w - 1},var(--u))`;
-    bd.style.gridTemplateRows = `repeat(${4 * B.h - 1},var(--u))`;
+    // Cells span 3 units; the strips between them (where link badges sit) are --g wide, which can be narrower than a unit.
+    const tracks = n => [...Array(n).keys()].map(k => 'var(--u) var(--u) var(--u)' + (k < n - 1 ? ' var(--g,var(--u))' : '')).join(' ');
+    bd.style.gridTemplateColumns = tracks(B.w);
+    bd.style.gridTemplateRows = tracks(B.h);
     B.cells.forEach((info, i) => {
       const cell = document.createElement('div'); cell.className = 'cell'; cell.dataset.i = i;
       cell.style.gridRow = `${4 * info.r + 1} / span 3`; cell.style.gridColumn = `${4 * info.c + 1} / span 3`;
@@ -270,6 +291,7 @@
     next.forEach((id, i) => { if (id) { const dd = res.per[i].score - (prevById[id] || 0); if (dd) S.floats[i] = dd } });
     const st = starsOf(res.total, S.par);
     S.flash = explainMove(d, before, res, cell) + (st > starsBefore && S.mode !== 'tutorial' ? ` ★ ${TIER[st]}!` : '');
+    buzz(st > starsBefore ? [20, 50, 20, 50, 40] : res.conns.length > before.conns.length ? [12, 40, 18] : 8);
     changed();
     if (S.mode === 'tutorial') tutAdvance();
   }
@@ -304,6 +326,7 @@
     cell.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellClick(i) } };
   }
   function nudge() {
+    buzz([25, 40, 25]);
     document.querySelectorAll('.glow').forEach(el => { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge') });
   }
   function cellClick(i) {
@@ -346,7 +369,7 @@
     if (!D.on) {
       if (Math.hypot(e.clientX - D.x, e.clientY - D.y) < 10) return;
       if (tutStep() && D.src.id !== tutStep().card) { D = null; return }
-      D.on = true; S.sel = D.src; S.flash = '';
+      D.on = true; S.sel = D.src; S.flash = ''; buzz(6);
       D.el.classList.add('lifted');
       const g = $('dragGhost'), size = D.el.getBoundingClientRect().width;
       g.innerHTML = D.el.querySelector('svg.cardsvg').outerHTML;
@@ -460,6 +483,8 @@
   function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.flash = ''; S.viewBest = false; changed() }
 
   // Tap empty space to let go; tapping the tray with a placed card selected sends it back.
+  // A long press is a drag here, never the browser's copy/save menu.
+  $('playScreen').addEventListener('contextmenu', e => e.preventDefault());
   $('tray').onclick = () => { if (!inRound() || tutStep()) return; if (S.sel && S.sel.from === 'cell') toHand(S.sel.i); else if (S.sel) select(null) };
   $('playMain').onclick = () => { if (inRound() && !tutStep() && S.sel) select(null) };
   document.addEventListener('keydown', e => {
@@ -472,11 +497,13 @@
   function fit() {
     const scr = $('playScreen'); if (scr.hidden) return;
     const W = scr.clientWidth, H = scr.clientHeight - scr.querySelector('.playbar').offsetHeight;
-    const B = S.P ? S.P.board : { w: 3, h: 2 }, BW = 4 * B.w - 1, BH = 4 * B.h - 1;
-    const rows = Math.ceil(((S.P && S.P.chars.length) || 8) / 4), STATUS = 56, GAP = 6, PAD = 16;
+    const B = S.P ? S.P.board : { w: 3, h: 2 };
     const wide = W >= 560 && W > H * 1.15;
+    // On a narrow phone the board is width-bound, so slimmer strips between squares buy bigger cards.
+    const G = wide ? 1 : .6, BW = 3 * B.w + G * (B.w - 1), BH = 3 * B.h + G * (B.h - 1);
+    const rows = Math.ceil(((S.P && S.P.chars.length) || 8) / 4), STATUS = 56, GAP = 6, PAD = wide ? 16 : 10;
     scr.classList.toggle('wide', wide);
-    let u, tc;
+    let u, tc, lift = 0;
     if (wide) {
       u = Math.min((H - PAD) / BH, (W * .55) / BW, 52);
       tc = Math.min((W - u * BW - 3 * GAP - 56) / 4, (H - STATUS - (rows - 1) * GAP - PAD) / rows, 120);
@@ -484,13 +511,36 @@
       // The board is short (7 units tall), so the hand can take up to 45% of the height.
       tc = Math.min((W - 16 - 3 * GAP) / 4, ((H - STATUS) * .45 - (rows - 1) * GAP - 8) / rows, 120);
       const tray = rows * tc + (rows - 1) * GAP + 8;
-      u = Math.min((W - PAD) / BW, (H - STATUS - tray - PAD) / BH, 52);
+      u = Math.min((W - PAD) / BW, (H - STATUS - tray - PAD) / BH, 56);
+      // Most spare height goes above the board, so it sits nearer the hand and the thumb travels less.
+      const spare = H - STATUS - tray - PAD - Math.floor(u) * BH;
+      lift = Math.max(0, Math.min(spare * .3, 90));
     }
+    $('boardArea').style.paddingBottom = wide ? '' : (5 + Math.floor(lift)) + 'px';
+    scr.classList.toggle('lowboard', !wide);
     scr.style.setProperty('--u', Math.floor(u) + 'px');
+    scr.style.setProperty('--g', Math.floor(u * G) + 'px');
     scr.style.setProperty('--tc', Math.floor(tc) + 'px');
   }
   addEventListener('resize', fit);
   addEventListener('orientationchange', fit);
+  // Web fonts arrive after first paint and can change the top bar's height.
+  if (document.fonts) document.fonts.ready.then(fit);
+
+  // ---------- phone back button ----------
+  // While a board or sheet is open, Back closes the sheet or asks before leaving the board, instead of leaving the site.
+  let backArmed = false, skipPop = false;
+  function armBack() { if (backArmed) return; try { history.pushState({ sixfold: 1 }, ''); backArmed = true } catch (_) { } }
+  // Drops our extra history entry once nothing needs it, a tick later so a sheet that opens a board can keep it.
+  function unwindBack() {
+    setTimeout(() => { if (!backArmed || sheetOpen() || !$('playScreen').hidden) return; backArmed = false; skipPop = true; history.back() }, 0);
+  }
+  addEventListener('popstate', () => {
+    if (skipPop) { skipPop = false; return }
+    backArmed = false;
+    if (sheetOpen()) { dismissSheet(); if (!$('playScreen').hidden) armBack(); return }
+    if (!$('playScreen').hidden && inRound()) { if (D) endDrag(false); $('finishBtn').click() }
+  });
 
   // ---------- sheet ----------
   let sheetBack = null, sheetDismiss = null;
@@ -504,10 +554,10 @@
       b.onclick = () => { closeSheet(); a.fn && a.fn() };
       box.append(b);
     });
-    $('sheet').hidden = false;
+    $('sheet').hidden = false; armBack();
     (box.querySelector('.primary') || $('sheetCard')).focus();
   }
-  function closeSheet() { $('sheet').hidden = true; if (sheetBack && sheetBack.focus && document.contains(sheetBack)) sheetBack.focus(); sheetBack = null }
+  function closeSheet() { $('sheet').hidden = true; if ($('playScreen').hidden) unwindBack(); if (sheetBack && sheetBack.focus && document.contains(sheetBack)) sheetBack.focus(); sheetBack = null }
   function dismissSheet() { const f = sheetDismiss; closeSheet(); f && f() }
   $('sheetX').onclick = dismissSheet;
   $('sheet').onclick = e => { if (e.target === $('sheet')) dismissSheet() };
@@ -622,8 +672,8 @@
     });
   }
   function startPractice() {
-    const day = 100000 + Math.floor(Math.random() * 9000);
-    usePuzzle(E.puzzle(day));
+    const day = practiceDay || 100000 + Math.floor(Math.random() * 9000);
+    usePuzzle(E.puzzle(day)); nextPractice();
     enterRound('practice', new Array(E.CELLS).fill(null));
   }
   function finishPractice() {
@@ -664,13 +714,14 @@
       const left = S.deadline - serverNow();
       $('clock').textContent = mmss(left);
       $('clock').classList.toggle('warn', left <= 30000);
-      if (left <= 30000 && left > 0 && !S.warned) { S.warned = true; S.flash = '30 seconds left!'; paintStatus(); setTimeout(() => { if (S.flash === '30 seconds left!') { S.flash = ''; paintStatus() } }, 3000) }
+      if (left <= 30000 && left > 0 && !S.warned) { S.warned = true; buzz(150); S.flash = '30 seconds left!'; paintStatus(); setTimeout(() => { if (S.flash === '30 seconds left!') { S.flash = ''; paintStatus() } }, 3000) }
       if (left <= 0) { clearInterval(tick); finish(true) }
     };
     upd(); tick = setInterval(upd, 250);
   }
   // Keep the server's copy current if the player switches away mid-round.
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !$('playScreen').hidden) keepAwake(true);
     if (document.visibilityState === 'hidden' && S.phase === 'play' && S.mode === 'daily') beacon({ action: 'save', day: S.P.day, placement: E.encode(S.place, S.rot) });
   });
 
@@ -884,9 +935,9 @@
     S.mode = 'daily';
     const today = todayNum();
     if (today < 1) { wait(`Sixfold launches on ${E.LAUNCH}.`); document.querySelector('.spinner').hidden = true; return }
-    loadDay(today);
     const rec = LS.get('sf-rec-' + today, null);
-    if (!rec) { showStart(today); return }
+    if (!rec) { showStart(today); presolve(today); if (!practiceDay) nextPractice(); return }
+    loadDay(today);
     wait('Loading your round…');
     try {
       const j = await api({ action: 'results', day: today });
