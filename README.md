@@ -31,10 +31,11 @@ window.SIXFOLD_CONFIG = { apiUrl: 'https://script.google.com/macros/s/XXXX/exec'
 
 ## 3. Publish on GitHub Pages
 
-1. Create a new public repository on GitHub, for example `sixfold`.
-2. Upload the **contents** of the `site/` folder to the repository root (`index.html` at the top level). The **Add file ▸ Upload files** button works fine for this.
-3. In the repository, open **Settings ▸ Pages**. Under **Source**, choose **Deploy from a branch**, pick `main` and `/ (root)`, and click **Save**.
-4. After a minute the game is live at `https://YOUR-NAME.github.io/sixfold/`.
+The repository ([DwyerGameDesign/SixFold](https://github.com/DwyerGameDesign/SixFold)) holds the whole project, and `.github/workflows/pages.yml` publishes just the `site/` folder.
+
+1. In the repository, open **Settings ▸ Pages**. Under **Source**, choose **GitHub Actions**. You only do this once.
+2. Every push to `main` now redeploys the game. Watch it under the **Actions** tab. To redeploy without a change, open **Actions ▸ Deploy to GitHub Pages ▸ Run workflow**.
+3. After a minute the game is live at `https://dwyergamedesign.github.io/SixFold/`.
 
 ## How it works
 
