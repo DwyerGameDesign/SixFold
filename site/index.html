@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sixfold: the daily card puzzle</title>
+<meta name="description" content="Place 6 cards, turn them to link their numbers, earn 5 stars. Same cards for everyone, one new puzzle a day.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Sixfold: the daily card puzzle">
+<meta property="og:description" content="Place 6 cards, turn them to link their numbers, earn 5 stars. Same cards for everyone, one new puzzle a day.">
+<meta property="og:image" content="og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7fb">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#11131c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sixfold">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='6' fill='%23252a44'/%3E%3Crect x='10.5' y='10.5' width='9' height='9' rx='2' fill='%23ffd23f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="demo" id="demoBar" hidden>
+    <span><b>Demo mode:</b> scores stay on this device.</span>
+    <button class="btn small" id="demoReset" type="button">Replay today</button>
+  </div>
+
+  <!-- START -->
+  <section class="screen start" id="startScreen" hidden>
+    <h1>Sixfold</h1>
+    <p class="tagline">Pick 6 of 8 cards. Turn them to link. Earn 5 stars.</p>
+    <div class="hero" id="hero" aria-hidden="true"></div>
+    <button class="btn primary big-btn" id="startBtn" type="button">Play</button>
+    <div class="start-links">
+      <button class="linkbtn" id="altBtn" type="button">Practice</button>
+      <button class="linkbtn" id="skipBtn" type="button" hidden>Skip to today</button>
+      <button class="linkbtn" id="startHelp" type="button">How to play</button>
+    </div>
+    <p class="error" id="startError" hidden></p>
+    <p class="fine"><span id="startMeta"></span><br>Same cards for everyone. Three minutes, one try a day.</p>
+  </section>
+
+  <!-- PLAY -->
+  <section class="screen play" id="playScreen" hidden>
+    <header class="playbar">
+      <div class="clock" id="clock" role="timer">3:00</div>
+      <div class="scorebox" aria-live="off">
+        <div class="scoreline"><b id="total">0</b><span class="stars" id="stars"></span></div>
+        <div class="next-star" id="nextStar"></div>
+      </div>
+      <button class="iconbtn" id="helpBtn" type="button" aria-label="How to play">?</button>
+      <button class="btn" id="finishBtn" type="button">Finish</button>
+      <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    </header>
+    <main class="playmain" id="playMain">
+      <section class="board-area" id="boardArea" aria-label="Board">
+        <div class="board" id="board"></div>
+      </section>
+      <div class="side">
+        <div class="status">
+          <p class="status-msg" id="statusMsg" role="status"></p>
+          <div class="status-actions" id="statusActions"></div>
+        </div>
+        <section class="tray" id="tray" aria-label="Your cards">
+          <div class="tray-grid" id="trayGrid"></div>
+        </section>
+      </div>
+    </main>
+  </section>
+
+  <!-- WAIT -->
+  <section class="screen waiting" id="waitScreen" hidden>
+    <div class="spinner"></div>
+    <p id="waitMsg">Loading…</p>
+    <button class="btn" id="retryBtn" type="button" hidden>Try again</button>
+  </section>
+
+  <!-- RESULTS -->
+  <section class="screen results" id="resultsScreen" hidden>
+    <header class="res-head">
+      <h1>Sixfold</h1>
+      <p class="fine" id="resMeta"></p>
+      <button class="iconbtn" id="resHelp" type="button" aria-label="How to play">?</button>
+    </header>
+    <div class="res-grid">
+      <div class="res-col">
+        <div class="score-card">
+          <div class="res-stars stars" id="resStars"></div>
+          <div class="res-tier" id="resTier"></div>
+          <div class="big" id="resScore">0</div>
+          <div class="fine" id="resNote"></div>
+          <div class="fine res-tip" id="resTip"></div>
+          <button class="btn primary big-btn" id="shareBtn" type="button">Share result</button>
+          <p class="fine" id="shareNote">Shares your stars and a spoiler-free grid: hotter squares scored more.</p>
+          <div class="fine" id="resStats"></div>
+          <div class="facts">
+            <div><span class="lbl">Rank</span><b id="resRank">–</b></div>
+            <div><span class="lbl">Time</span><b id="resTime">–</b></div>
+            <div><span class="lbl">Links</span><b id="resLinks">–</b></div>
+            <div><span class="lbl">Next in</span><b id="nextIn">--:--</b></div>
+          </div>
+        </div>
+        <form class="name-card" id="nameForm" hidden>
+          <label for="nameInput">Put your name on the leaderboard</label>
+          <div class="name-row">
+            <input id="nameInput" maxlength="20" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" placeholder="Your name">
+            <button class="btn primary" id="nameBtn" type="submit">Save</button>
+          </div>
+          <p class="error" id="nameError" hidden></p>
+        </form>
+        <div class="leader">
+          <h2><span>Today's leaderboard</span><span id="resCount"></span><button class="linkbtn" id="refreshBtn" type="button">Refresh</button></h2>
+          <ol id="leaderList"></ol>
+        </div>
+        <button class="btn big-btn" id="practiceBtn" type="button">Practice while you wait</button>
+      </div>
+      <div class="res-board">
+        <div class="seg" id="boardTabs">
+          <button type="button" data-k="you" aria-pressed="true">Your board</button>
+          <button type="button" data-k="best" aria-pressed="false">Best found</button>
+        </div>
+        <div class="board" id="resBoard"></div>
+        <p class="fine" id="resHint"></p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- SHEET: how to play, breakdowns, confirmations -->
+<div class="modal" id="sheet" hidden>
+  <div class="modal-card" id="sheetCard" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+    <div class="sheet-head"><h3 id="sheetTitle"></h3><button class="iconbtn" id="sheetX" type="button" aria-label="Close">✕</button></div>
+    <div class="sheet-body" id="sheetBody"></div>
+    <div class="sheet-actions" id="sheetActions"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="dragghost" id="dragGhost" hidden></div>
+
+<script src="config.js"></script>
+<script src="engine.js"></script>
+<script src="api-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
