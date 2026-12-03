@@ -223,7 +223,7 @@
   const inRound = () => S.phase === 'play';
   const tutStep = () => S.mode === 'tutorial' ? TUTORIAL[S.tut] : null;
   // The tutorial step that teaches turning waits until the card faces the right way.
-  const needsTurn = () => { const st = tutStep(); return !!(st && st.turn && S.sel && (S.rot[st.card] || 0) !== st.turn) };
+  const needsTurn = () => { const st = tutStep(); return !!(st && st.turn && (S.rot[st.card] || 0) !== st.turn) };
 
   // Where a move would leave the board, without changing anything.
   function simulate(src, i) {
@@ -240,7 +240,7 @@
     cells.forEach(c => { c.classList.remove('target', 'glow') });
     $('board').classList.toggle('previewing', !!S.sel);
     const step = tutStep();
-    if (step && (step.reselect ? !S.sel : S.sel) && !needsTurn()) cells[step.cell].classList.add('glow');
+    if (step && !needsTurn()) cells[step.cell].classList.add('glow');
     if (!S.sel || (step && step.reselect) || needsTurn()) return;
     cells.forEach((c, i) => {
       if (S.sel.from === 'cell' && S.sel.i === i) return;
@@ -280,7 +280,7 @@
     const before = ev(S.place, true), prevById = {};
     S.place.forEach((id, i) => { if (id) prevById[id] = before.per[i].score });
     const starsBefore = starsOf(before.total, S.par);
-    S.hist.push({ place: S.place, rot: S.rot }); S.place = next; S.rot = rot; S.sel = keep; S.viewBest = false; S.pop = cell == null ? -1 : cell;
+    S.hist.push({ place: S.place, rot: S.rot }); S.place = next; S.rot = rot; S.sel = keep; S.viewBest = false; S.pop = S.last = cell == null ? -1 : cell;
     const res = ev(next, true), d = res.total - before.total;
     S.floats = {};
     next.forEach((id, i) => { if (id) { const dd = res.per[i].score - (prevById[id] || 0); if (dd) S.floats[i] = dd } });
@@ -299,32 +299,50 @@
     renderPlay();
   }
   let saveTimer = null;
-  const select = sel => { if (sel) S.picks = (S.picks || 0) + 1; S.sel = sel; S.flash = ''; renderPlay() };
+  const select = sel => { S.sel = sel; S.flash = ''; renderPlay() };
   const toHand = i => { const next = S.place.slice(); next[i] = null; commit(next) };
-  // Turns the selected card a quarter clockwise. A placed card's turn counts as a move (and can be undone);
+  // Turns a card a quarter clockwise. A placed card's turn counts as a move (and can be undone);
   // a card still in the hand just faces a new way, ready to place.
+  function turnCard(id, i) {
+    const rot = Object.assign({}, S.rot, { [id]: ((S.rot[id] || 0) + 1) % 4 });
+    S.spin = id;
+    if (i != null) return commit(S.place.slice(), i, rot, S.sel);
+    S.rot = rot; S.flash = ''; buzz(6); renderPlay();
+  }
   function turnSel() {
     const sel = S.sel; if (!sel || !inRound()) return;
-    const step = tutStep(); if (step && !step.turn) return nudge();
-    const rot = Object.assign({}, S.rot, { [sel.id]: ((S.rot[sel.id] || 0) + 1) % 4 });
-    S.spin = sel.id;
-    if (sel.from === 'cell') return commit(S.place.slice(), sel.i, rot, sel);
-    S.rot = rot; S.flash = ''; renderPlay();
+    const step = tutStep(); if (step && !needsTurn()) return nudge();
+    turnCard(sel.id, sel.from === 'cell' ? sel.i : null);
   }
 
+  // A tap turns a card; only a drag moves one. Keyboard players pick a card up with Enter instead.
   function wireCell(cell, i, id) {
     cell.tabIndex = 0; cell.setAttribute('role', 'button');
     if (S.sel && S.sel.from === 'cell' && S.sel.i === i) cell.classList.add('sel');
     if (S.pop === i) cell.classList.add('pop');
-    if (id && S.mode !== 'tutorial') armDrag(cell, { from: 'cell', i, id });
-    cell.addEventListener('click', e => { e.stopPropagation(); cellClick(i) });
-    cell.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellClick(i) } };
+    if (id) armDrag(cell, { from: 'cell', i, id });
+    cell.addEventListener('click', e => { e.stopPropagation(); cellTap(i) });
+    cell.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellKey(i) } };
   }
   function nudge() {
     buzz([25, 40, 25]);
     document.querySelectorAll('.glow').forEach(el => { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge') });
   }
-  function cellClick(i) {
+  function cellTap(i) {
+    if (!inRound()) return;
+    if (tutStep()) return nudge();
+    if (S.viewBest) { if (S.place[i]) showBreakdown(i); return }
+    S.sel = null;
+    if (!S.place[i]) { S.flash = 'Drag a card here from your hand.'; return renderPlay() }
+    turnCard(S.place[i], i);
+  }
+  function handTap(id) {
+    if (!inRound()) return;
+    const step = tutStep();
+    if (step && (id !== step.card || !needsTurn())) return nudge();
+    S.sel = null; turnCard(id);
+  }
+  function cellKey(i) {
     if (!inRound()) return;
     const step = tutStep();
     if (step && step.reselect) { if (i === step.cell) showBreakdown(i, endTutorial); else nudge(); return }
@@ -332,14 +350,13 @@
       if (step && i !== step.cell) return nudge();
       if (S.sel.from === 'cell' && S.sel.i === i) return turnSel();
       if (needsTurn()) return nudge();
-      // A tap never displaces a card: on a full square it picks that card instead. Swapping takes a drag.
       if (!S.place[i]) return commit(simulate(S.sel, i), i);
     }
     if (step) return nudge();
     if (S.place[i]) return select({ from: 'cell', i, id: S.place[i] });
     S.flash = 'Pick a card from your hand first.'; paintStatus();
   }
-  function rosterClick(id) {
+  function rosterKey(id) {
     if (!inRound()) return;
     const step = tutStep();
     if (step && id !== step.card) return nudge();
@@ -352,7 +369,7 @@
   function armDrag(el, src) {
     el.addEventListener('pointerdown', e => {
       if (e.button || !inRound()) return;
-      D = { src, el, pid: e.pointerId, x: e.clientX, y: e.clientY, on: false, over: null };
+      D = { src, el, pid: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), on: false, over: null };
     });
   }
   function dropTarget(x, y) {
@@ -363,7 +380,7 @@
     if (!D || e.pointerId !== D.pid) return;
     if (!D.on) {
       if (Math.hypot(e.clientX - D.x, e.clientY - D.y) < 10) return;
-      if (tutStep() && D.src.id !== tutStep().card) { D = null; return }
+      if (tutStep() && (D.src.id !== tutStep().card || needsTurn())) { D = null; return nudge() }
       D.on = true; S.sel = D.src; S.flash = ''; buzz(6);
       D.el.classList.add('lifted');
       const g = $('dragGhost'), box = D.el.getBoundingClientRect(), size = box.width;
@@ -384,7 +401,17 @@
   });
   function endDrag(drop) {
     const d = D; D = null;
-    if (!d || !d.on) return;
+    if (!d) return;
+    // Holding a card still, then letting go, shows its sums without turning it.
+    if (!d.on) {
+      if (!drop || performance.now() - d.t < 450) return;
+      swallowClick = true; setTimeout(() => { swallowClick = false }, 60);
+      const step = tutStep();
+      if (d.src.from !== 'cell' || !inRound()) return;
+      if (!step) return showBreakdown(d.src.i);
+      if (step.reselect && d.src.i === step.cell) showBreakdown(d.src.i, endTutorial);
+      return;
+    }
     $('dragGhost').hidden = true; swallowClick = true; setTimeout(() => { swallowClick = false }, 60);
     const over = d.over; S.sel = null;
     if (!drop || !over || !inRound()) return renderPlay();
@@ -426,7 +453,9 @@
       if (step && !S.sel && step.card === ch.id) el.classList.add('glow');
       el.innerHTML = cardSvg(face(ch.id));
       if (S.spin === ch.id) el.classList.add('spin');
-      el.addEventListener('click', e => { e.stopPropagation(); rosterClick(ch.id) });
+      el.addEventListener('click', e => { e.stopPropagation(); handTap(ch.id) });
+      el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rosterKey(ch.id) } });
+      el.addEventListener('keyup', e => { if (e.key === ' ') e.preventDefault() });
       armDrag(el, { from: 'roster', id: ch.id });
       tg.append(el);
     });
@@ -447,22 +476,24 @@
 
   // The line between board and tray: one instruction or result at a time.
   function paintStatus() {
+    const dragging = !!(D && D.on);
     const msg = $('statusMsg'), act = $('statusActions');
     const placedN = S.place.filter(Boolean).length, sel = S.sel, step = tutStep();
     let text = '', gain = false;
     act.innerHTML = ''; act.classList.remove('full');
-    const addBtn = (label, fn, aria) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = label;
+    const addBtn = (label, fn, aria, cls) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small' + (cls ? ' ' + cls : ''); b.textContent = label;
       if (aria) b.setAttribute('aria-label', aria);
       b.onclick = e => { e.stopPropagation(); fn() }; act.append(b);
     };
     if (!inRound()) text = S.timeUp ? "Time's up!" : '';
     else if (step) {
-      text = !S.sel ? step.pick : needsTurn() ? step.turnText : step.place;
-      if (S.sel && step.turn) addBtn('↻ Turn', turnSel, 'Turn card');
+      text = needsTurn() ? step.turnText : step.pick;
+      if (step.reselect) addBtn('Why?', () => showBreakdown(step.cell, endTutorial), 'Why this score?', 'glow');
     }
+    else if (dragging) text = sel.from === 'cell' ? 'Drop it on a square to move or swap, or on your hand to take it back.' : 'Drop it on a square. Numbers show what you’d gain or lose.';
     else if (sel && sel.from === 'roster') {
-      text = placedN === S.place.length ? 'Drag it onto a placed card to swap.' : S.picks > 2 ? 'Tap an empty square.' : 'Tap an empty square, or drag onto a card to swap.';
+      text = 'Press Enter on an empty square. R turns the card.';
       addBtn('↻ Turn', turnSel, 'Turn card');
     }
     else if (sel && sel.from === 'cell') {
@@ -473,13 +504,16 @@
       addBtn('To hand', () => toHand(sel.i), 'Back to hand');
     }
     else if (S.flash) { text = S.flash; gain = S.flash[0] === '+' }
-    else if (!placedN) text = 'Tap a card, then tap a square.';
-    else if (placedN < S.place.length) text = `${placedN} of ${S.place.length} placed. Yellow spots show where a number would link.`;
-    else text = 'Board full! Drag cards to swap them, or tap Finish.';
+    else if (!placedN) text = 'Drag a card onto a square. Tap any card to turn it.';
+    else if (placedN < S.place.length) text = `${placedN} of ${S.place.length} placed. Yellow spots show where numbers would link.`;
+    else text = 'Board full! Tap to turn, drag to swap, or tap Finish.';
     msg.textContent = text; msg.classList.toggle('gain', gain); msg.hidden = !text;
-    if (inRound() && !step && S.hist.length && !(sel && sel.from === 'cell')) addBtn('↶ Undo', undo, 'Undo last move');
+    if (inRound() && !step && !dragging && !sel) {
+      if (S.last >= 0 && S.place[S.last]) { const i = S.last; addBtn('Why ' + ev(S.place, true).per[i].score + '?', () => showBreakdown(i), 'Why this card scores what it does') }
+      if (S.hist.length) addBtn('↶', undo, 'Undo last move');
+    }
   }
-  function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.flash = ''; S.viewBest = false; changed() }
+  function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.last = -1; S.flash = ''; S.viewBest = false; changed() }
 
   // Tap empty space, tray included, to let go. Sending a card back takes a drag or the To hand button.
   // A long press is a drag here, never the browser's copy/save menu.
@@ -583,10 +617,10 @@
   }
   function howToHtml() {
     const clock = S.mode === 'daily' && S.phase === 'play' ? '<p class="note-clock">The clock keeps running while you read.</p>' : '';
-    return `${clock}<div class="howstep"><p><b>Tap a card, then an empty square.</b> Or drag it there. To swap, drag one card onto another. Use 6 of your 8 cards. Each card scores its big number, which starts as its + numbers added up.</p></div>
+    return `${clock}<div class="howstep"><p><b>Drag cards onto the squares.</b> Drag one card onto another to swap them. Use 6 of your 8 cards. Each card scores its big number, which starts as its + numbers added up.</p></div>
     <div class="howstep">${pairHtml(miniCard('blue', { 5: P_(3), 1: P_(1) }), miniCard('pink', { 3: P_(2), 7: P_(1) }), '+5', [9, 8])}<p><b>When two numbers touch, both cards get both.</b> +3 and +2 give each card +5 more, on top of its own numbers.</p></div>
     <div class="howstep">${pairHtml(miniCard('gold', { 5: P_(2), 7: P_(1) }), miniCard('purple', { 3: X_(3), 1: P_(2) }), '+2×3', [15, 12])}<p><b>× multiplies, after all the +.</b> ×2 and ×3 make ×6, whether they touch or both land on one card, so stack them.</p></div>
-    <div class="howstep"><p><b>Turn cards to line up numbers.</b> Tap a chosen card again, or tap ↻ Turn, to turn it a quarter. Placed cards turn too.</p></div>
+    <div class="howstep"><p><b>Tap a card to turn it</b> a quarter, in your hand or on the board, to line up numbers. Press and hold a placed card to see its sums.</p></div>
     <div class="howstep"><div class="chips"><span class="chip" style="border-color:var(--t-blue)">${icon('blue')} Blue card on a blue square: ×2</span></div><p>A crossed-out ×2 means the color doesn’t match.</p></div>
     <div class="howstep"><p><b>Stars come from your score.</b> The next target is at the top. One puzzle a day: 3 minutes, one try, same cards for everyone.</p></div>`;
   }
@@ -625,7 +659,7 @@
 
   // ---------- modes ----------
   function enterRound(mode, place, rot = {}) {
-    S.mode = mode; S.phase = 'play'; S.finishing = false; S.sel = null; S.hist = []; S.flash = ''; S.pop = -1;
+    S.mode = mode; S.phase = 'play'; S.finishing = false; S.sel = null; S.hist = []; S.flash = ''; S.pop = S.last = -1;
     S.place = place; S.rot = rot; S.spin = null; S.gaps = new Set(); S.floats = {}; S.warned = false; S.viewBest = false; shown = 0;
     $('playScreen').classList.remove('locked');
     $('playScreen').classList.toggle('tut', mode === 'tutorial');
@@ -638,10 +672,10 @@
 
   // Board squares: 0 1 2 on top, 3 4 5 below. Gold square at 4.
   const TUTORIAL = [
-    { card: 't1', cell: 1, pick: 'A card scores its big number. It starts as its + numbers added up. Tap the glowing card.', place: 'Yellow spots show where a number would touch. Its +2 fits one. Tap the glowing square.' },
-    { card: 't2', cell: 2, pick: 'When numbers touch, both cards get both: +3 and +2 gave each card +5! Tap the next card.', place: 'Its ×2 will touch pink’s +1. Tap the glowing square.' },
-    { card: 't3', cell: 4, turn: 1, pick: 'Both cards got +1 and ×2. Pink jumped from 9 to 20! Tap the gold card.', turnText: 'Its +2 points left, but pink’s +1 is above. Tap the gold card again (or ↻ Turn) to point it up.', place: 'Now it lines up. A card on its own color scores double: tap the gold square.' },
-    { cell: 1, reselect: true, pick: 'That’s the scoring! Tap the pink card to see how it made 26.', place: '' }
+    { card: 't1', cell: 1, pick: 'A card scores its big number: its + numbers added up. Drag the glowing card to the glowing square.' },
+    { card: 't2', cell: 2, pick: 'When numbers touch, both cards get both: +3 and +2 gave each card +5! Drag the next card to the glowing square.' },
+    { card: 't3', cell: 4, turn: 1, turnText: 'Pink jumped from 9 to 20! Gold’s +2 points left, but pink is above it. Tap the gold card to turn it.', pick: 'Now it points up. A card on its own color scores double: drag it to the gold square.' },
+    { cell: 1, reselect: true, pick: 'That’s the scoring! Tap Why? to see how pink made 26.' }
   ];
   function startTutorial() {
     const cards = [
@@ -665,7 +699,7 @@
     LS.set('sf-tutorial', 1);
     openSheet({
       title: S.tut < TUTORIAL.length - 1 ? 'Tutorial skipped' : 'That’s the game!',
-      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a placed card to turn it, move it, send it back or see its sums. Drag one card onto another to swap them.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
+      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a card to turn it, and drag cards to place, swap or send them back. Press and hold a placed card to see its sums.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
       actions: todayActions('Play today’s puzzle · 3:00').concat({ label: 'Practice first (no clock)', fn: startPractice }),
       onDismiss: () => { S.P = null; boot() }
     });
@@ -682,7 +716,7 @@
       title: 'Practice board',
       body: `<div class="summary"><div class="stars">${starHtml(st)}</div><b>${TIER[st]}</b><div class="big">${total}</div><p class="fine">Best we found: ${S.par}</p></div>${left ? `<p>You still have ${left} empty square${left > 1 ? 's' : ''}, and every card adds points.</p>` : ''}`,
       actions: todayActions(LS.get('sf-rec-' + todayNum(), null) === 'done' ? 'See today’s results' : 'Play today’s puzzle · 3:00')
-        .concat({ label: 'New practice board', fn: startPractice }, { label: 'See the best board', fn: () => { S.hist.push({ place: S.place, rot: S.rot }); S.place = S.best.place.slice(); S.rot = Object.assign({}, S.best.rot); S.sel = null; S.viewBest = true; S.flash = `The best board we found: ${S.par} points. ↶ goes back to yours.`; renderPlay() } }, { label: 'Keep playing' })
+        .concat({ label: 'New practice board', fn: startPractice }, { label: 'See the best board', fn: () => { S.hist.push({ place: S.place, rot: S.rot }); S.place = S.best.place.slice(); S.rot = Object.assign({}, S.best.rot); S.sel = null; S.last = -1; S.viewBest = true; S.flash = `The best board we found: ${S.par} points. ↶ goes back to yours.`; renderPlay() } }, { label: 'Keep playing' })
     });
   }
   const todayActions = label => [{ label, primary: true, fn: goToday }];
