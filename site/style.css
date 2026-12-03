@@ -136,9 +136,6 @@ body.in-play .demo{display:none}
 .spots rect.hit{fill:var(--link);stroke-dasharray:none}
 .wm span{font:600 max(11px,calc(var(--cs) / 7.5)) var(--f-body)}
 .wm svg{position:absolute;left:7%;top:7%;width:calc(var(--cs) / 6);height:calc(var(--cs) / 6)}
-.delta{position:absolute;right:-7px;top:-9px;z-index:5;box-shadow:0 0 0 2px var(--bg);pointer-events:none;font:800 max(14px,calc(var(--cs) / 5)) var(--f-num);padding:1px 6px;border-radius:999px;white-space:nowrap;background:var(--pos);color:#fff}
-.delta.down{background:var(--muted);font-size:max(12px,calc(var(--cs) / 6.5))}
-@media (prefers-color-scheme: dark){.delta{color:#0d0f18}}
 .pip{position:absolute;left:-8px;top:-8px;z-index:3;min-width:18px;height:18px;padding:0 4px;border-radius:999px;display:grid;place-items:center;pointer-events:none;color:#fff;font:800 12px var(--f-num);background:var(--mult);box-shadow:0 0 0 2px var(--bg)}
 .pip.off{background:var(--bg);color:var(--muted);border:1.5px solid;box-shadow:none;height:20px}
 .float{position:absolute;left:82%;top:3px;z-index:6;pointer-events:none;font:800 max(13px,calc(var(--cs) / 5)) var(--f-num);padding:1px 6px;border-radius:999px;background:var(--pos);color:#fff;white-space:nowrap;animation:floatup 1.3s ease-out forwards}

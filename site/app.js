@@ -234,29 +234,22 @@
   }
   function scoreOf(place, rot = S.rot) { return ev(place, false, rot) }
 
-  // Marks where the selected card can go and how much each move would gain.
+  // Marks where the selected card can go and which numbers would touch.
   function applyPreview() {
     const cells = $('board').querySelectorAll('.cell');
-    cells.forEach(c => { c.classList.remove('target', 'glow'); const d = c.querySelector('.delta'); if (d) d.remove() });
+    cells.forEach(c => { c.classList.remove('target', 'glow') });
     $('board').classList.toggle('previewing', !!S.sel);
     const step = tutStep();
     if (step && (step.reselect ? !S.sel : S.sel) && !needsTurn()) cells[step.cell].classList.add('glow');
     if (!S.sel || (step && step.reselect) || needsTurn()) return;
-    const now = scoreOf(S.place);
     cells.forEach((c, i) => {
       if (S.sel.from === 'cell' && S.sel.i === i) return;
       if (step && i !== step.cell) return;
-      // Only a drag can swap, so full squares show their number only during one.
+      // Only a drag can swap, so full squares are marked only during one.
       if (S.place[i] && !(D && D.on)) return;
-      const d = scoreOf(simulate(S.sel, i)) - now;
       c.classList.add('target');
       const held = face(S.sel.id);
       c.querySelectorAll('.spots rect').forEach(r => r.classList.toggle('hit', !!held.slots[r.dataset.k]));
-      if (!d || (step && S.tut === 0)) return;
-      const tag = document.createElement('span');
-      tag.className = 'delta' + (d < 0 ? ' down' : '');
-      tag.textContent = d > 0 ? '+' + d : '−' + (-d);
-      c.append(tag);
     });
   }
 
