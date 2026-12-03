@@ -246,6 +246,8 @@
     cells.forEach((c, i) => {
       if (S.sel.from === 'cell' && S.sel.i === i) return;
       if (step && i !== step.cell) return;
+      // Only a drag can swap, so full squares show their number only during one.
+      if (S.place[i] && !(D && D.on)) return;
       const d = scoreOf(simulate(S.sel, i)) - now;
       c.classList.add('target');
       const held = face(S.sel.id);
@@ -278,7 +280,7 @@
     const info = cell != null && S.P.board.cells[cell], ch = info && S.place[cell] && S.P.byId.get(S.place[cell]);
     if (ch && info.type && info.type === ch.type) return head + 'Color match doubled it!';
     if (ch && info.type) return head + `That square needs a ${info.type} card for ×${E.COLOR_MULT}.`;
-    if (S.place.every(Boolean)) return head + `All ${S.place.length} placed. Swap or turn cards to improve, or tap Finish.`;
+    if (S.place.every(Boolean)) return head + `All ${S.place.length} placed. Drag to swap or turn cards to improve, or tap Finish.`;
     return head + 'No link yet: move or turn it so its numbers touch another card’s.';
   }
   function commit(next, cell, rot = S.rot, keep = null) {
@@ -337,7 +339,8 @@
       if (step && i !== step.cell) return nudge();
       if (S.sel.from === 'cell' && S.sel.i === i) return turnSel();
       if (needsTurn()) return nudge();
-      return commit(simulate(S.sel, i), i);
+      // A tap never displaces a card: on a full square it picks that card instead. Swapping takes a drag.
+      if (!S.place[i]) return commit(simulate(S.sel, i), i);
     }
     if (step) return nudge();
     if (S.place[i]) return select({ from: 'cell', i, id: S.place[i] });
@@ -347,7 +350,6 @@
     if (!inRound()) return;
     const step = tutStep();
     if (step && id !== step.card) return nudge();
-    if (S.sel && S.sel.from === 'cell') { const next = S.place.slice(); next[S.sel.i] = id; return commit(next, S.sel.i) }
     if (S.sel && S.sel.from === 'roster' && S.sel.id === id) return turnSel();
     select({ from: 'roster', id });
   }
@@ -371,16 +373,20 @@
       if (tutStep() && D.src.id !== tutStep().card) { D = null; return }
       D.on = true; S.sel = D.src; S.flash = ''; buzz(6);
       D.el.classList.add('lifted');
-      const g = $('dragGhost'), size = D.el.getBoundingClientRect().width;
+      const g = $('dragGhost'), box = D.el.getBoundingClientRect(), size = box.width;
+      D.cx = box.left + size / 2; D.cy = box.top + box.height / 2;
       g.innerHTML = D.el.querySelector('svg.cardsvg').outerHTML;
       g.style.width = g.style.height = size + 'px'; g.dataset.size = size; g.hidden = false;
       applyPreview(); paintStatus();
     }
     const g = $('dragGhost'), size = Number(g.dataset.size);
-    // Held above the finger so the card stays visible
-    g.style.transform = `translate(${e.clientX - size / 2}px,${e.clientY - size * (e.pointerType === 'touch' ? 1.1 : .5)}px)`;
-    const fy = e.pointerType === 'touch' ? e.clientY - size * .6 : e.clientY;
-    const over = dropTarget(e.clientX, fy);
+    // A placed card moves exactly as far as the finger does, so a wobbly tap can't reach the next square.
+    // A card from the hand is held above the finger so it stays visible.
+    const placed = D.src.from === 'cell';
+    const x = placed ? D.cx + e.clientX - D.x : e.clientX;
+    const y = placed ? D.cy + e.clientY - D.y : e.clientY - (e.pointerType === 'touch' ? size * .6 : 0);
+    g.style.transform = `translate(${x - size / 2}px,${y - size / 2}px)`;
+    const over = dropTarget(x, y) || dropTarget(e.clientX, e.clientY);
     if (over !== D.over) { if (D.over) D.over.classList.remove('droppable'); if (over && over.classList.contains('cell')) over.classList.add('droppable'); D.over = over }
   });
   function endDrag(drop) {
@@ -463,7 +469,7 @@
       if (S.sel && step.turn) addBtn('↻ Turn', turnSel, 'Turn card');
     }
     else if (sel && sel.from === 'roster') {
-      text = S.picks > 2 ? 'Tap a square.' : 'Tap a square, even a full one to swap. Tap the card again to turn it.';
+      text = placedN === S.place.length ? 'Drag it onto a placed card to swap.' : S.picks > 2 ? 'Tap an empty square.' : 'Tap an empty square, or drag onto a card to swap.';
       addBtn('↻ Turn', turnSel, 'Turn card');
     }
     else if (sel && sel.from === 'cell') {
@@ -476,16 +482,16 @@
     else if (S.flash) { text = S.flash; gain = S.flash[0] === '+' }
     else if (!placedN) text = 'Tap a card, then tap a square.';
     else if (placedN < S.place.length) text = `${placedN} of ${S.place.length} placed. Yellow spots show where a number would link.`;
-    else text = 'Board full! Swap cards to improve it, or tap Finish.';
+    else text = 'Board full! Drag cards to swap them, or tap Finish.';
     msg.textContent = text; msg.classList.toggle('gain', gain); msg.hidden = !text;
     if (inRound() && !step && S.hist.length && !(sel && sel.from === 'cell')) addBtn('↶ Undo', undo, 'Undo last move');
   }
   function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.flash = ''; S.viewBest = false; changed() }
 
-  // Tap empty space to let go; tapping the tray with a placed card selected sends it back.
+  // Tap empty space, tray included, to let go. Sending a card back takes a drag or the To hand button.
   // A long press is a drag here, never the browser's copy/save menu.
   $('playScreen').addEventListener('contextmenu', e => e.preventDefault());
-  $('tray').onclick = () => { if (!inRound() || tutStep()) return; if (S.sel && S.sel.from === 'cell') toHand(S.sel.i); else if (S.sel) select(null) };
+  $('tray').onclick = () => { if (inRound() && !tutStep() && S.sel) select(null) };
   $('playMain').onclick = () => { if (inRound() && !tutStep() && S.sel) select(null) };
   document.addEventListener('keydown', e => {
     if (sheetOpen() || !S.sel || !inRound()) return;
@@ -584,7 +590,7 @@
   }
   function howToHtml() {
     const clock = S.mode === 'daily' && S.phase === 'play' ? '<p class="note-clock">The clock keeps running while you read.</p>' : '';
-    return `${clock}<div class="howstep"><p><b>Tap a card, then a square.</b> Use 6 of your 8 cards. Each card scores its big number, which starts as its + numbers added up.</p></div>
+    return `${clock}<div class="howstep"><p><b>Tap a card, then an empty square.</b> Or drag it there. To swap, drag one card onto another. Use 6 of your 8 cards. Each card scores its big number, which starts as its + numbers added up.</p></div>
     <div class="howstep">${pairHtml(miniCard('blue', { 5: P_(3), 1: P_(1) }), miniCard('pink', { 3: P_(2), 7: P_(1) }), '+5', [9, 8])}<p><b>When two numbers touch, both cards get both.</b> +3 and +2 give each card +5 more, on top of its own numbers.</p></div>
     <div class="howstep">${pairHtml(miniCard('gold', { 5: P_(2), 7: P_(1) }), miniCard('purple', { 3: X_(3), 1: P_(2) }), '+2×3', [15, 12])}<p><b>× multiplies, after all the +.</b> ×2 and ×3 make ×6, whether they touch or both land on one card, so stack them.</p></div>
     <div class="howstep"><p><b>Turn cards to line up numbers.</b> Tap a chosen card again, or tap ↻ Turn, to turn it a quarter. Placed cards turn too.</p></div>
@@ -666,7 +672,7 @@
     LS.set('sf-tutorial', 1);
     openSheet({
       title: S.tut < TUTORIAL.length - 1 ? 'Tutorial skipped' : 'That’s the game!',
-      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a placed card to turn it, move it, send it back or see its sums.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
+      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a placed card to turn it, move it, send it back or see its sums. Drag one card onto another to swap them.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
       actions: todayActions('Play today’s puzzle · 3:00').concat({ label: 'Practice first (no clock)', fn: startPractice }),
       onDismiss: () => { S.P = null; boot() }
     });
