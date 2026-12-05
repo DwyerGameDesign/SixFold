@@ -1,8 +1,8 @@
 # Sixfold: daily web game
 
-A phone-first version of Ninefold. The board is 3 squares wide and 2 tall, everyone gets the same 8 cards and places 6, and cards are placed, swapped and sent back by dragging, and a tap turns a card a quarter (press and hold a placed card to see its sums; keyboard players use Enter and R). Scoring is unchanged: a card is worth the sum of its + numbers, and when two numbers touch, both cards get both (+ adds, × multiplies). A card on its own color scores double. Each player has 3 minutes and one round a day. New players get a short guided tutorial, which includes a turn, and unlimited practice boards. When the round ends, players see their stars, rank, the leaderboard and the solver's best board, and can add a name to the leaderboard.
+A phone-first daily card puzzle. The board is 3 squares wide and 2 tall, everyone gets the same 8 cards and places 6, and cards are placed, swapped and sent back by dragging, and a tap turns a card a quarter (press and hold a placed card to see its sums; keyboard players use Enter and R). Scoring: a card is worth the sum of its + numbers, and when two numbers touch, both cards get both (+ adds, × multiplies). A card on its own color scores double. Each player has 3 minutes and one round a day. New players get a short guided tutorial, which includes a turn, and unlimited practice boards. When the round ends, players see their stars, rank, the leaderboard and the solver's best board, and can add a name to the leaderboard.
 
-Sixfold is a separate project from Ninefold. Give it its own Google Sheet, its own Apps Script deployment and its own GitHub Pages repository. A placement is saved as 6 entries like `"c3:1"` (card c3, turned once clockwise), so Ninefold's backend can't score Sixfold boards.
+A placement is saved as 6 entries like `"c3:1"` (card c3, turned once clockwise).
 
 - **`site/`** is the website. Put it on GitHub Pages.
 - **`apps-script/Code.gs`** is the backend. Paste it into a Google Sheet's Apps Script.
