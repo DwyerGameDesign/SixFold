@@ -102,7 +102,15 @@
   const TIER = ['Warming up', 'Good start', 'Nice', 'Great', 'Excellent', 'Genius'];
   const starScore = (n, par) => Math.ceil(par * STAR_AT[n - 1]);
   function starsOf(score, par) { let n = 0; while (n < 5 && score > 0 && score >= starScore(n + 1, par)) n++; return n }
-  const starHtml = n => '★'.repeat(n) + `<i>${'★'.repeat(5 - n)}</i>`;
+  // fresh: the last star was just earned, so it gets a pop. each: one element per star, for the results reveal.
+  const starHtml = (n, fresh, each) => each
+    ? [...Array(5)].map((_, k) => k < n ? `<span style="--i:${k}">★</span>` : `<i style="--i:${k}">★</i>`).join('')
+    : (fresh && n ? '★'.repeat(n - 1) + '<b class="newstar">★</b>' : '★'.repeat(n)) + `<i>${'★'.repeat(5 - n)}</i>`;
+  // Colors for the pixel-art bursts (fx-layer.js), matched to the game's own.
+  const FX_GOLD = ['#2a1604', '#5e3208', '#a05c0c', '#e09414', '#ffc626', '#ffe866', '#fff8c4', '#ffffff'];
+  const FX_PARTY = ['#2f6bdb', '#c93c83', '#e8bb2a', '#7a45db', '#5b95ff', '#f070ae', '#ffd23f'];
+  const FX_SKY = ['#0a1a3d', '#123070', '#1f4fb0', '#2f6bdb', '#5b95ff', '#a8c8ff', '#ffffff'];
+  const fx = (...a) => { try { window.FX && window.FX.at(...a) } catch (_) { } };
   // Stars sit at even spacing along the meter, even though their scores don't.
   function meterPos(score, par) {
     const n = starsOf(score, par); if (n >= 5) return 100;
@@ -165,7 +173,7 @@
     bd.style.gridTemplateColumns = tracks(B.w);
     bd.style.gridTemplateRows = tracks(B.h);
     B.cells.forEach((info, i) => {
-      const cell = document.createElement('div'); cell.className = 'cell'; cell.dataset.i = i;
+      const cell = document.createElement('div'); cell.className = 'cell'; cell.dataset.i = i; cell.style.setProperty('--i', i);
       cell.style.gridRow = `${4 * info.r + 1} / span 3`; cell.style.gridColumn = `${4 * info.c + 1} / span 3`;
       const id = place[i], ch = id ? fc(id) : null;
       const match = id ? E.colorMatch(info, ch) : false;
@@ -183,7 +191,7 @@
       }
       if (info.type && id) {
         const pip = document.createElement('span');
-        if (match) { pip.className = 'pip'; pip.style.background = `var(--t-${info.type})`; pip.textContent = '×' + E.COLOR_MULT }
+        if (match) { pip.className = 'pip' + (interactive && S.stamp === i ? ' stamp' : ''); pip.style.background = `var(--t-${info.type})`; pip.textContent = '×' + E.COLOR_MULT }
         else { pip.className = 'pip off'; pip.style.borderColor = `var(--t-${info.type})`; pip.innerHTML = `<s>×${E.COLOR_MULT}</s>` }
         cell.append(pip);
       }
@@ -280,11 +288,14 @@
     const before = ev(S.place, true), prevById = {};
     S.place.forEach((id, i) => { if (id) prevById[id] = before.per[i].score });
     const starsBefore = starsOf(before.total, S.par);
+    // Looks only: which card just landed (for its ×2 stamp) and that this render follows a move (for sparkles).
+    S.stamp = cell != null && next[cell] && next[cell] !== S.place[cell] ? cell : -1; S.moved = true;
     S.hist.push({ place: S.place, rot: S.rot }); S.place = next; S.rot = rot; S.sel = keep; S.viewBest = false; S.pop = S.last = cell == null ? -1 : cell;
     const res = ev(next, true), d = res.total - before.total;
     S.floats = {};
     next.forEach((id, i) => { if (id) { const dd = res.per[i].score - (prevById[id] || 0); if (dd) S.floats[i] = dd } });
     const st = starsOf(res.total, S.par);
+    S.starUp = st > starsBefore && S.mode !== 'tutorial';
     S.flash = explainMove(d, before, res, cell) + (st > starsBefore && S.mode !== 'tutorial' ? ` ★ ${TIER[st]}!` : '');
     buzz(st > starsBefore ? [20, 50, 20, 50, 40] : res.conns.length > before.conns.length ? [12, 40, 18] : 8);
     changed();
@@ -438,7 +449,9 @@
     if (D && D.on) return;
     const res = ev(S.place, true);
     drawBoard($('board'), S.place, res, inRound());
-    S.pop = -1; S.floats = {};
+    S.pop = -1; S.floats = {}; S.stamp = -1;
+    const moved = S.moved, starUp = moved && S.starUp; S.moved = S.starUp = false;
+    if (moved) [...document.querySelectorAll('#board .gsum.new')].slice(0, 3).forEach(g => fx('burst', g, { palette: FX_GOLD }));
     const placed = new Set(S.place.filter(Boolean));
     const step = tutStep();
     const tg = $('trayGrid'); tg.innerHTML = '';
@@ -462,7 +475,11 @@
     S.spin = null;
     animateTotal(res.total);
     const stars = S.viewBest ? 0 : starsOf(res.total, S.par);
-    $('stars').innerHTML = S.viewBest ? '' : starHtml(stars);
+    $('stars').innerHTML = S.viewBest ? '' : starHtml(stars, starUp);
+    if (starUp) {
+      const m = $('meter').parentNode; m.classList.remove('shine'); void m.offsetWidth; m.classList.add('shine');
+      fx('burst', $('stars').querySelector('.newstar'), { palette: FX_GOLD });
+    }
     $('stars').setAttribute('aria-label', `${stars} of 5 stars`);
     $('nextStar').textContent = step ? 'Your score' : S.viewBest ? 'Our best board' : stars >= 5
       ?(res.total > S.par ? 'You beat our best board!' : res.total === S.par ? 'You matched our best board!' : `Our best board: ${S.par}`)
@@ -661,7 +678,7 @@
   function enterRound(mode, place, rot = {}) {
     S.mode = mode; S.phase = 'play'; S.finishing = false; S.sel = null; S.hist = []; S.flash = ''; S.pop = S.last = -1;
     S.place = place; S.rot = rot; S.spin = null; S.gaps = new Set(); S.floats = {}; S.warned = false; S.viewBest = false; shown = 0;
-    $('playScreen').classList.remove('locked');
+    $('playScreen').classList.remove('locked', 'danger');
     $('playScreen').classList.toggle('tut', mode === 'tutorial');
     const c = $('clock'); clearInterval(tick);
     c.classList.remove('warn'); c.classList.toggle('label', mode !== 'daily');
@@ -747,6 +764,7 @@
       const left = S.deadline - serverNow();
       $('clock').textContent = mmss(left);
       $('clock').classList.toggle('warn', left <= 30000);
+      $('playScreen').classList.toggle('danger', left <= 10000 && left > 0);
       if (left <= 30000 && left > 0 && !S.warned) { S.warned = true; buzz(150); S.flash = '30 seconds left!'; paintStatus(); setTimeout(() => { if (S.flash === '30 seconds left!') { S.flash = ''; paintStatus() } }, 3000) }
       if (left <= 0) { clearInterval(tick); finish(true) }
     };
@@ -771,7 +789,7 @@
     S.finishing = true; S.timeUp = timeUp === true; clearInterval(tick); clearTimeout(saveTimer);
     if (D) { D = null; $('dragGhost').hidden = true }
     if (sheetOpen()) closeSheet();
-    S.phase = 'locked'; $('playScreen').classList.add('locked'); renderPlay();
+    S.phase = 'locked'; $('playScreen').classList.add('locked'); $('playScreen').classList.remove('danger'); renderPlay();
     const day = S.P.day, placement = E.encode(S.place, S.rot);
     // Let the player see the clock hit zero and their final board before moving on.
     if (timeUp === true) await new Promise(r => setTimeout(r, 1500));
@@ -799,7 +817,7 @@
   }
   function showResults(j) {
     S.mode = 'daily'; loadDay(j.day);
-    S.phase = 'done'; S.results = j; S.resTab = 'you';
+    S.phase = 'done'; S.results = j; S.resTab = 'you'; S.reveal = true;
     showOnly('resultsScreen'); renderResults(); startNextClock();
   }
   const yourBoard = you => { const enc = E.cleanPlacement(you && you.place); return enc ? E.decode(enc) : blankBoard() };
@@ -811,9 +829,22 @@
     $('resStats').textContent = st.played ? `🔥 ${st.streak} day streak · ${st.played} played · best ${'★'.repeat(st.best) || '0★'}` : '';
     const mine = yourBoard(you), yours = ev(mine.place, true, mine.rot);
     $('resMeta').textContent = `#${j.day} · ${prettyDate(j.day)}`;
-    $('resStars').innerHTML = starHtml(stars); $('resStars').setAttribute('aria-label', `${stars} of 5 stars`);
+    // The first showing plays a short reveal; later redraws (refresh, name, tabs) don't repeat it.
+    const reveal = !!S.reveal, deal = reveal || !!S.deal; S.reveal = S.deal = false;
+    document.querySelector('#resultsScreen .score-card').classList.toggle('reveal', reveal);
+    $('resStars').innerHTML = starHtml(stars, false, true); $('resStars').setAttribute('aria-label', `${stars} of 5 stars`);
     $('resTier').textContent = TIER[stars];
     $('resScore').textContent = you.score;
+    if (reveal && typeof you.score === 'number' && you.score > 0 && !calm.matches) {
+      const el = $('resScore'), to = you.score, t0 = performance.now() + 350;
+      const step = t => { const k = Math.max(0, Math.min(1, (t - t0) / 900)); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step) };
+      el.textContent = 0; requestAnimationFrame(step);
+    }
+    if (reveal && stars >= 4) setTimeout(() => {
+      if ($('resultsScreen').hidden) return;
+      fx('confetti', $('resScore'), { palette: FX_PARTY });
+      if (stars >= 5) setTimeout(() => fx('firework', $('resStars'), { palette: FX_SKY }), 450);
+    }, 850);
     $('resNote').textContent = !you.score ? 'No cards placed this time. Practice now, and a new puzzle comes tomorrow.' : you.score > S.par ? `You beat our best board of ${S.par}!` : you.score === S.par ? `You matched our best board of ${S.par}!` : `Best board we found: ${S.par}`;
     const left = mine.place.filter(x => !x).length;
     const ranOut = (you.used || 0) >= E.ROUND_MS - 1000;
@@ -843,11 +874,12 @@
     // Board view
     document.querySelectorAll('#boardTabs button').forEach(b => {
       b.setAttribute('aria-pressed', b.dataset.k === S.resTab);
-      b.onclick = () => { S.resTab = b.dataset.k; renderResults() };
+      b.onclick = () => { S.resTab = b.dataset.k; S.deal = true; renderResults() };
     });
     const shown = S.resTab === 'best' ? S.best : mine;
     const res = ev(shown.place, true, shown.rot);
     drawBoard($('resBoard'), shown.place, res, false, shown.rot);
+    $('resBoard').classList.toggle('deal', deal);
     $('resHint').textContent = `${S.resTab === 'best' ? 'Best found' : 'Your board'}: ${res.total} points, ${res.conns.length} link${res.conns.length === 1 ? '' : 's'}.${res.total ? ' Tap a card to see its sums.' : ''}`;
   }
   let nextTick = null;
