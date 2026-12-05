@@ -86,9 +86,9 @@ body.in-play .demo{display:none}
 .next-star{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meter{position:absolute;left:0;right:0;bottom:0;height:4px;background:var(--line)}
 .meter i{display:block;height:100%;width:0;background:var(--star);transition:width .25s ease}
-#finishBtn.ready{background:var(--accent);border-color:var(--accent);color:#fff;animation:nudge 1.6s ease-in-out infinite}
+#finishBtn.ready{background:var(--accent);border-color:var(--accent);color:#fff;animation:ready-pulse 1.6s ease-in-out infinite}
 @media (prefers-color-scheme: dark){#finishBtn.ready{color:#0d0f18}}
-@keyframes nudge{50%{transform:scale(1.06)}}
+@keyframes ready-pulse{50%{transform:scale(1.06)}}
 .playmain{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;width:100%}
 .board-area{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:5px}
 .play.wide .board-area{padding:8px}
@@ -253,6 +253,80 @@ body.in-play .demo{display:none}
 
 /* Turning a card: it swings a quarter clockwise into its new facing */
 @media (prefers-reduced-motion:no-preference){
-  .spin svg.cardsvg,.bcard.spin svg{animation:spin .22s ease-out}
+  .spin svg.cardsvg,.bcard.spin svg{animation:turn .3s cubic-bezier(.34,1.5,.64,1)}
 }
-@keyframes spin{from{transform:rotate(-90deg)}to{transform:none}}
+/* Named apart from the loading spinner's "spin", which this used to replace */
+@keyframes turn{from{transform:rotate(-90deg) scale(.94)}to{transform:none}}
+
+/* ---------- Polish: looks only, nothing here changes play ---------- */
+/* Faint paper grain behind the start and results screens (play paints its own solid background) */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.07;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme: dark){body::before{opacity:.05}}
+
+/* Title: chunky letters with a hard accent shadow that drop in one by one */
+.start h1.title{color:var(--ink);text-shadow:3px 4px 0 var(--accent);letter-spacing:.04em}
+.title span{display:inline-block;animation:drop-in .55s cubic-bezier(.34,1.56,.64,1) both;animation-delay:calc(var(--i) * 55ms)}
+@keyframes drop-in{from{transform:translateY(-.7em) rotate(-8deg);opacity:0}}
+
+/* A slow sunburst behind the start-screen cards */
+.hero{position:relative;isolation:isolate}
+.hero::before{content:"";position:absolute;left:50%;top:50%;z-index:-1;width:min(92vw,400px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;pointer-events:none;
+  background:repeating-conic-gradient(color-mix(in srgb,var(--link) 22%,transparent) 0 9deg,transparent 9deg 18deg);
+  -webkit-mask:radial-gradient(closest-side,#000 25%,transparent);mask:radial-gradient(closest-side,#000 25%,transparent);animation:sunspin 60s linear infinite}
+@keyframes sunspin{to{rotate:360deg}}
+
+/* Screens ease in when they appear */
+.screen:not(.play){animation:screen-in .28s ease-out}
+.play{animation:fade-in .2s ease-out}
+@keyframes screen-in{from{opacity:0;transform:translateY(8px)}}
+@keyframes fade-in{from{opacity:0}}
+
+/* Cards: a hard drop shadow so they sit on the table, a lift under the pointer, a tilt while carried */
+.bcard svg,.cell.filled svg.cardsvg,.pair .pc svg{filter:drop-shadow(0 2px 0 rgba(10,12,30,.28))}
+@media (prefers-color-scheme: dark){.bcard svg,.cell.filled svg.cardsvg,.pair .pc svg{filter:drop-shadow(0 2px 0 rgba(0,0,0,.55))}}
+.cell.sel svg.cardsvg,.bcard.sel svg.cardsvg{filter:drop-shadow(0 2px 0 rgba(0,0,0,.3)) drop-shadow(0 0 2px var(--sel)) drop-shadow(0 0 5px var(--sel))}
+.bcard svg{transition:transform .14s ease-out,filter .14s ease-out}
+@media (hover:hover){.bcard:not(.lifted):hover svg{transform:translateY(-3px)}}
+.bcard:not(.lifted):active svg{transform:translateY(1px)}
+.dragghost{filter:drop-shadow(0 12px 14px rgba(0,0,0,.4))}
+.dragghost svg{transform:rotate(4deg) scale(1.06)}
+
+/* A new link pops and throws a gold ring */
+.gsum{position:relative;box-shadow:0 0 0 2px var(--bg),0 2px 0 2px rgba(0,0,0,.16)}
+.gsum.new{animation:link-pop .45s cubic-bezier(.34,1.7,.64,1)}
+.gsum.new::after{content:"";position:absolute;inset:-2px;border-radius:999px;border:2px solid var(--link);pointer-events:none;animation:ring .55s ease-out forwards}
+@keyframes link-pop{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:none}}
+@keyframes ring{from{transform:scale(.9);opacity:1}to{transform:scale(2);opacity:0}}
+
+/* A color match stamps its ×2 down */
+.pip.stamp{animation:stamp .42s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stamp{0%{transform:scale(2.4) rotate(-20deg);opacity:0}50%{opacity:1}100%{transform:none}}
+
+/* A new star pops with a glow, and a shine runs along the meter */
+.stars .newstar{display:inline-block;font-weight:inherit;animation:star-pop .7s cubic-bezier(.34,1.56,.64,1)}
+@keyframes star-pop{0%{transform:scale(0) rotate(-90deg)}55%{transform:scale(1.7);text-shadow:0 0 10px var(--star)}100%{transform:none;text-shadow:none}}
+.meter.shine i{background:linear-gradient(90deg,var(--star) 0 40%,#fff 50%,var(--star) 60%) no-repeat,var(--star);background-size:250% 100%,auto;animation:shine .9s ease-out}
+@keyframes shine{from{background-position:120% 0,0 0}to{background-position:-60% 0,0 0}}
+
+/* Clock tension: a heartbeat under 30 seconds, red edges in the last 10 */
+.clock.warn{animation:throb 1s ease-in-out infinite}
+@keyframes throb{0%,40%,100%{transform:none}12%{transform:scale(1.1)}24%{transform:scale(1.02)}}
+.play.danger::after{content:"";position:fixed;inset:0;z-index:40;pointer-events:none;box-shadow:inset 0 0 0 3px #c4304a,inset 0 0 70px rgba(196,48,74,.4);animation:danger 1s ease-in-out infinite}
+@keyframes danger{50%{opacity:.45}}
+
+/* Results: stars land one by one, then the details rise in; the board deals its cards */
+.reveal .res-stars>*{display:inline-block;animation:star-pop .55s cubic-bezier(.34,1.56,.64,1) both;animation-delay:calc(.15s + var(--i) * .14s)}
+.reveal .res-tier{animation:fade-up .4s .85s both}
+.reveal #resNote,.reveal .res-tip,.reveal #resStats,.reveal .facts{animation:fade-up .4s 1.05s both}
+@keyframes fade-up{from{opacity:0;transform:translateY(6px)}}
+.board.deal .cell.filled{animation:deal .38s cubic-bezier(.34,1.4,.64,1) both;animation-delay:calc(var(--i) * 70ms)}
+.board.deal .gap{animation:fade-in .3s both;animation-delay:.5s}
+@keyframes deal{from{transform:translateY(-14px) scale(.85) rotate(-6deg);opacity:0}}
+
+/* The pixel-art effects layer (fx-layer.js) */
+.fxlayer{position:fixed;left:0;top:0;z-index:45;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges}
+/* Glow reads as pale on a light page, so give the pixels a thin dark edge there */
+@media (prefers-color-scheme: light){.fxlayer{filter:drop-shadow(0 0 1px rgba(26,30,44,.55))}}
+/* The blanket reduced-motion rule above uses *, which skips ::before and ::after */
+@media (prefers-reduced-motion:reduce){.fxlayer,.gsum.new::after{display:none}*::before,*::after{animation:none!important}}
