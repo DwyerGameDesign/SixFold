@@ -635,8 +635,8 @@
   function howToHtml() {
     const clock = S.mode === 'daily' && S.phase === 'play' ? '<p class="note-clock">The clock keeps running while you read.</p>' : '';
     return `${clock}<div class="howstep"><p><b>Drag cards onto the squares.</b> Drag one card onto another to swap them. Use 6 of your 8 cards. Each card scores its big number, which starts as its + numbers added up.</p></div>
-    <div class="howstep">${pairHtml(miniCard('blue', { 5: P_(3), 1: P_(1) }), miniCard('pink', { 3: P_(2), 7: P_(1) }), '+5', [9, 8])}<p><b>When two numbers touch, both cards get both.</b> +3 and +2 give each card +5 more, on top of its own numbers.</p></div>
-    <div class="howstep">${pairHtml(miniCard('gold', { 5: P_(2), 7: P_(1) }), miniCard('purple', { 3: X_(3), 1: P_(2) }), '+2×3', [15, 12])}<p><b>× multiplies, after all the +.</b> ×2 and ×3 make ×6, whether they touch or both land on one card, so stack them.</p></div>
+    <div class="howstep">${pairHtml(miniCard('blue', { 5: P_(3), 1: P_(2) }), miniCard('pink', { 3: P_(2), 7: P_(4) }), '+5', [10, 11])}<p><b>When two numbers touch, both cards get both.</b> +3 and +2 give each card +5 more, on top of its own numbers.</p></div>
+    <div class="howstep">${pairHtml(miniCard('gold', { 5: P_(2), 7: P_(3) }), miniCard('purple', { 3: X_(3), 1: P_(2) }), '+2×3', [21, 12])}<p><b>× multiplies, after all the +.</b> ×2 and ×3 make ×6, whether they touch or both land on one card, so stack them.</p></div>
     <div class="howstep"><p><b>Tap a card to turn it</b> a quarter, in your hand or on the board, to line up numbers. Press and hold a placed card to see its sums.</p></div>
     <div class="howstep"><div class="chips"><span class="chip" style="border-color:var(--t-blue)">${icon('blue')} Blue card on a blue square: ×2</span></div><p>A crossed-out ×2 means the color doesn’t match.</p></div>
     <div class="howstep"><p><b>Stars come from your score.</b> The next target is at the top. One puzzle a day: 3 minutes, one try, same cards for everyone.</p></div>`;
@@ -691,21 +691,21 @@
   const TUTORIAL = [
     { card: 't1', cell: 1, pick: 'A card scores its big number: its + numbers added up. Drag the glowing card to the glowing square.' },
     { card: 't2', cell: 2, pick: 'When numbers touch, both cards get both: +3 and +2 gave each card +5! Drag the next card to the glowing square.' },
-    { card: 't3', cell: 4, turn: 1, turnText: 'Pink jumped from 9 to 20! Gold’s +2 points left, but pink is above it. Tap the gold card to turn it.', pick: 'Now it points up. A card on its own color scores double: drag it to the gold square.' },
-    { cell: 1, reselect: true, pick: 'That’s the scoring! Tap Why? to see how pink made 26.' }
+    { card: 't3', cell: 4, turn: 1, turnText: 'Pink jumped from 11 to 26! Gold’s +2 points left, but pink is above it. Tap the gold card to turn it.', pick: 'Now it points up. A card on its own color scores double: drag it to the gold square.' },
+    { cell: 1, reselect: true, pick: 'That’s the scoring! Tap Why? to see how pink made 34.' }
   ];
   function startTutorial() {
     const cards = [
-      Object.assign(miniCard('blue', { 5: P_(3), 7: P_(1) }), { id: 't0' }),
-      Object.assign(miniCard('pink', { 3: P_(2), 5: P_(1), 7: P_(1) }), { id: 't1' }),
+      Object.assign(miniCard('blue', { 5: P_(3), 7: P_(2) }), { id: 't0' }),
+      Object.assign(miniCard('pink', { 3: P_(2), 5: P_(2), 7: P_(2) }), { id: 't1' }),
       Object.assign(miniCard('purple', { 3: X_(2), 1: P_(2) }), { id: 't2' }),
-      Object.assign(miniCard('gold', { 3: P_(2), 5: P_(1) }), { id: 't3' })
+      Object.assign(miniCard('gold', { 3: P_(2), 5: P_(2) }), { id: 't3' })
     ];
     const board = E.makeBoard(1);
     board.cells.forEach(c => { c.type = null });
     board.cells[4].type = 'gold';
     S.P = { day: 0, seed: 1, chars: cards, board, byId: new Map(cards.map(c => [c.id, c])) };
-    S.par = 60; S.best = null; S.tut = 0;
+    S.par = 76; S.best = null; S.tut = 0;
     const place = new Array(board.cells.length).fill(null); place[0] = 't0';
     enterRound('tutorial', place);
   }
@@ -976,8 +976,8 @@
   let heroTick = null;
   function startHero() {
     clearInterval(heroTick);
-    const a = miniCard('blue', { 5: P_(3), 1: P_(1) }), b = miniCard('pink', { 3: P_(2), 7: P_(2) });
-    const linked = pairHtml(a, b, '+5', [9, 9]);
+    const a = miniCard('blue', { 5: P_(3), 1: P_(2) }), b = miniCard('pink', { 3: P_(2), 7: P_(2) });
+    const linked = pairHtml(a, b, '+5', [10, 9]);
     const apart = `<div class="pair apart"><div class="pc">${cardSvg(a)}</div><span class="gsum">+5</span><div class="pc">${cardSvg(b)}</div></div>`;
     let on = true;
     $('hero').innerHTML = linked;

@@ -39,10 +39,11 @@
     const slots = Array(9).fill(null);
     const P = v => ({ op: '+', v }), X = v => ({ op: 'x', v });
     const sides = shuffle(r, SIDES.slice());
-    if (arch === 'big') sides.slice(0, 2).forEach(s => slots[s] = P(ri(r, 3, 4)));
-    if (arch === 'many') sides.slice(0, 3).forEach(s => slots[s] = P(ri(r, 1, 2)));
-    if (arch === 'mult') { slots[sides[0]] = X(r() < .25 ? 3 : 2); slots[sides[1]] = P(ri(r, 1, 3)); }
-    if (arch === 'mixed') { slots[sides[0]] = X(2); slots[sides[1]] = P(ri(r, 1, 2)); slots[sides[2]] = P(ri(r, 1, 2)); }
+    // No +1s: they barely count next to a ×, so every + number is at least 2.
+    if (arch === 'big') sides.slice(0, 2).forEach(s => slots[s] = P(ri(r, 4, 7)));
+    if (arch === 'many') sides.slice(0, 3).forEach(s => slots[s] = P(ri(r, 2, 4)));
+    if (arch === 'mult') { slots[sides[0]] = X(r() < .3 ? 3 : 2); slots[sides[1]] = P(ri(r, 2, 5)); }
+    if (arch === 'mixed') { slots[sides[0]] = X(2); slots[sides[1]] = P(ri(r, 2, 4)); slots[sides[2]] = P(ri(r, 2, 4)); }
     slots[4] = { op: 'total' };
     return { id, arch, type: pick(r, TYPES), slots };
   }
