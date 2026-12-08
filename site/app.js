@@ -301,7 +301,24 @@
     changed();
     if (S.mode === 'tutorial') tutAdvance();
   }
+  // The highest-scoring board of this round, so the player can experiment and come back to it.
+  function noteTop() {
+    if (S.mode === 'tutorial' || S.viewBest) return;
+    const score = scoreOf(S.place);
+    if (S.top && score <= S.top.score) return;
+    S.top = { score, place: S.place.slice(), rot: Object.assign({}, S.rot) };
+    if (S.mode === 'daily') LS.set('sf-top-' + S.P.day, { score, enc: E.encode(S.top.place, S.top.rot) });
+  }
+  const belowTop = () => !!(S.top && S.mode !== 'tutorial' && !S.viewBest && S.top.score > scoreOf(S.place));
+  function useTop() { S.place = S.top.place.slice(); S.rot = Object.assign({}, S.top.rot) }
+  function restoreBest() {
+    if (!belowTop() || !inRound()) return;
+    const score = S.top.score;
+    commit(S.top.place.slice(), null, Object.assign({}, S.top.rot));
+    S.flash = `Back to your best board: ${score} points.`; paintStatus();
+  }
   function changed() {
+    noteTop();
     if (S.mode === 'daily') {
       LS.set('sf-place-' + S.P.day, E.encode(S.place, S.rot));
       clearTimeout(saveTimer);
@@ -503,7 +520,7 @@
       if (aria) b.setAttribute('aria-label', aria);
       b.onclick = e => { e.stopPropagation(); fn() }; act.append(b);
     };
-    if (!inRound()) text = S.timeUp ? "Time's up!" : '';
+    if (!inRound()) text = S.timeUp ? (S.restored ? `Time's up! Your best board (${scoreOf(S.place)}) counts.` : "Time's up!") : '';
     else if (step) {
       text = needsTurn() ? step.turnText : step.pick;
       if (step.reselect) addBtn('Why?', () => showBreakdown(step.cell, endTutorial), 'Why this score?', 'glow');
@@ -528,6 +545,7 @@
     if (inRound() && !step && !dragging && !sel) {
       if (S.last >= 0 && S.place[S.last]) { const i = S.last; addBtn('Why ' + ev(S.place, true).per[i].score + '?', () => showBreakdown(i), 'Why this card scores what it does') }
       if (S.hist.length) addBtn('↶', undo, 'Undo last move');
+      if (belowTop()) addBtn('★ ' + S.top.score, restoreBest, `Restore your best board this round: ${S.top.score} points`, 'best');
     }
   }
   function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.last = -1; S.flash = ''; S.viewBest = false; changed() }
@@ -675,14 +693,15 @@
   }
 
   // ---------- modes ----------
-  function enterRound(mode, place, rot = {}) {
-    S.mode = mode; S.phase = 'play'; S.finishing = false; S.sel = null; S.hist = []; S.flash = ''; S.pop = S.last = -1;
+  function enterRound(mode, place, rot = {}, top = null) {
+    S.top = top; S.mode = mode; S.phase = 'play'; S.finishing = false; S.sel = null; S.hist = []; S.flash = ''; S.pop = S.last = -1;
     S.place = place; S.rot = rot; S.spin = null; S.gaps = new Set(); S.floats = {}; S.warned = false; S.viewBest = false; shown = 0;
     $('playScreen').classList.remove('locked', 'danger');
     $('playScreen').classList.toggle('tut', mode === 'tutorial');
     const c = $('clock'); clearInterval(tick);
     c.classList.remove('warn'); c.classList.toggle('label', mode !== 'daily');
     if (mode !== 'daily') c.textContent = mode === 'tutorial' ? 'Tutorial' : 'Practice';
+    noteTop();
     showOnly('playScreen'); renderPlay();
     if (mode === 'daily') startClock();
   }
@@ -751,7 +770,9 @@
     openSheet({
       title: `Finish with ${total} points?`,
       body: `<p>${left ? `You still have ${left} empty square${left > 1 ? 's' : ''}, and every card adds points. ` : ''}${st < 5 ? `Next star at ${starScore(st + 1, S.par)}. ` : ''}You only get one round a day.</p>`,
-      actions: [{ label: 'Keep playing', primary: true }, { label: 'Finish now', fn: () => finish() }]
+      actions: [{ label: 'Keep playing', primary: true }]
+        .concat(belowTop() ? [{ label: `Finish with my best: ${S.top.score}`, fn: () => { useTop(); finish() } }] : [])
+        .concat({ label: `Finish now with ${total}`, fn: () => finish() })
     });
   };
 
@@ -781,7 +802,10 @@
     S.deadline = j.deadline; S.offset = j.now - Date.now();
     const enc = E.cleanPlacement(LS.get('sf-place-' + j.day, null)) || E.cleanPlacement(j.place);
     const b = enc ? E.decode(enc) : blankBoard();
-    enterRound('daily', b.place, b.rot);
+    const t = LS.get('sf-top-' + j.day, null), tenc = t && E.cleanPlacement(t.enc);
+    let top = null;
+    if (tenc) { const d = E.decode(tenc); top = { score: scoreOf(d.place, d.rot), place: d.place, rot: d.rot } }
+    enterRound('daily', b.place, b.rot, top);
   }
 
   async function finish(timeUp) {
@@ -789,6 +813,9 @@
     S.finishing = true; S.timeUp = timeUp === true; clearInterval(tick); clearTimeout(saveTimer);
     if (D) { D = null; $('dragGhost').hidden = true }
     if (sheetOpen()) closeSheet();
+    // When the clock runs out, the round ends on the player's best board, not wherever they left it.
+    S.restored = false;
+    if (S.timeUp && belowTop()) { useTop(); S.restored = true; LS.set('sf-place-' + S.P.day, E.encode(S.place, S.rot)) }
     S.phase = 'locked'; $('playScreen').classList.add('locked'); $('playScreen').classList.remove('danger'); renderPlay();
     const day = S.P.day, placement = E.encode(S.place, S.rot);
     // Let the player see the clock hit zero and their final board before moving on.
@@ -1015,7 +1042,7 @@
   $('demoReset').onclick = () => {
     const today = todayNum();
     LS.set('sf-demo-rows', LS.get('sf-demo-rows', []).filter(r => !(r.day === today && r.device === device)));
-    LS.del('sf-rec-' + today); LS.del('sf-place-' + today);
+    LS.del('sf-rec-' + today); LS.del('sf-place-' + today); LS.del('sf-top-' + today);
     clearInterval(tick); clearInterval(nextTick); S.P = null; boot();
   };
   boot();
