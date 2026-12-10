@@ -545,7 +545,13 @@
     if (inRound() && !step && !dragging && !sel) {
       if (S.last >= 0 && S.place[S.last]) { const i = S.last; addBtn('Why ' + ev(S.place, true).per[i].score + '?', () => showBreakdown(i), 'Why this card scores what it does') }
       if (S.hist.length) addBtn('↶', undo, 'Undo last move');
-      if (belowTop()) addBtn('★ ' + S.top.score, restoreBest, `Restore your best board this round: ${S.top.score} points`, 'best');
+      // Always shown, so players know it's there; it only works once the board has dropped below its best.
+      if (S.top && S.mode !== 'tutorial') {
+        const can = belowTop();
+        addBtn('★ ' + S.top.score, restoreBest, can ? `Restore your best board this round: ${S.top.score} points` : `Your best board this round: ${S.top.score} points. You're on it now.`, 'best');
+        act.lastChild.disabled = !can;
+        act.lastChild.title = can ? 'Go back to your best board' : 'You’re on your best board';
+      }
     }
   }
   function undo() { if (!S.hist.length) return; const h = S.hist.pop(); S.place = h.place; S.rot = h.rot; S.sel = null; S.last = -1; S.flash = ''; S.viewBest = false; changed() }

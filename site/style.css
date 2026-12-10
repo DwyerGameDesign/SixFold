@@ -106,6 +106,7 @@ body.in-play .demo{display:none}
 .status-actions{flex:none;display:flex;gap:6px}
 .status-actions:empty{display:none}
 .status-actions .btn.best{border-color:var(--star);color:var(--star);white-space:nowrap}
+.status-actions .btn.best:disabled{border-color:var(--line);color:var(--muted);opacity:1}
 .status-actions.full{flex:1;justify-content:center}
 .status-actions.full .btn{flex:1;padding:4px 6px}
 
