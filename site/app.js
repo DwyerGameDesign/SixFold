@@ -177,6 +177,7 @@
       cell.style.gridRow = `${4 * info.r + 1} / span 3`; cell.style.gridColumn = `${4 * info.c + 1} / span 3`;
       const id = place[i], ch = id ? fc(id) : null;
       const match = id ? E.colorMatch(info, ch) : false;
+      const plusSq = E.isPlusSquare(info), bonus = E.bonusText(info);
       let label = `Square ${i + 1} of ${B.cells.length}, `;
       if (id) {
         const p = res.per[i];
@@ -184,15 +185,15 @@
         cell.classList.add('filled');
         cell.innerHTML = cardSvg(ch, { linked, total: p.score, match });
         if (interactive && S.spin === id) cell.classList.add('spin');
-        label += `${describeCard(ch)}, scoring ${p.score}` + (match ? ', color match doubles it' : '');
+        label += `${describeCard(ch)}, scoring ${p.score}` + (match ? (plusSq ? `, color match adds ${E.COLOR_PLUS}` : ', color match doubles it') : '');
       } else {
-        label += 'empty' + (info.type ? `, doubles a ${info.type} card` : '');
-        if (info.type) { cell.classList.add('c-' + info.type); const wm = document.createElement('div'); wm.className = 'wm'; wm.innerHTML = `${icon(info.type)}<b style="color:var(--t-${info.type})">×${E.COLOR_MULT}</b><span>${info.type}</span>`; cell.append(wm) }
+        label += 'empty' + (info.type ? (plusSq ? `, adds ${E.COLOR_PLUS} to a ${info.type} card` : `, doubles a ${info.type} card`) : '');
+        if (info.type) { cell.classList.add('c-' + info.type); const wm = document.createElement('div'); wm.className = 'wm'; wm.innerHTML = `${icon(info.type)}<b style="color:var(--t-${info.type})">${bonus}</b><span>${info.type}</span>`; cell.append(wm) }
       }
       if (info.type && id) {
         const pip = document.createElement('span');
-        if (match) { pip.className = 'pip' + (interactive && S.stamp === i ? ' stamp' : ''); pip.style.background = `var(--t-${info.type})`; pip.textContent = '×' + E.COLOR_MULT }
-        else { pip.className = 'pip off'; pip.style.borderColor = `var(--t-${info.type})`; pip.innerHTML = `<s>×${E.COLOR_MULT}</s>` }
+        if (match) { pip.className = 'pip' + (interactive && S.stamp === i ? ' stamp' : ''); pip.style.background = `var(--t-${info.type})`; pip.textContent = bonus }
+        else { pip.className = 'pip off'; pip.style.borderColor = `var(--t-${info.type})`; pip.innerHTML = `<s>${bonus}</s>` }
         cell.append(pip);
       }
       cell.setAttribute('aria-label', label);
@@ -279,8 +280,8 @@
       return head + (cell == null ? 'Card sent back to your hand.' : 'This spot scores less.');
     }
     const info = cell != null && S.P.board.cells[cell], ch = info && S.place[cell] && S.P.byId.get(S.place[cell]);
-    if (ch && info.type && info.type === ch.type) return head + 'Color match doubled it!';
-    if (ch && info.type) return head + `That square needs a ${info.type} card for ×${E.COLOR_MULT}.`;
+    if (ch && info.type && info.type === ch.type) return head + (E.isPlusSquare(info) ? `Color match: +${E.COLOR_PLUS}!` : 'Color match doubled it!');
+    if (ch && info.type) return head + `That square needs a ${info.type} card for ${E.bonusText(info)}.`;
     if (S.place.every(Boolean)) return head + `All ${S.place.length} placed. Drag to swap or turn cards to improve, or tap Finish.`;
     return head + 'No link yet: move or turn it so its numbers touch another card’s.';
   }
@@ -662,7 +663,7 @@
     <div class="howstep">${pairHtml(miniCard('blue', { 5: P_(3), 1: P_(2) }), miniCard('pink', { 3: P_(2), 7: P_(4) }), '+5', [10, 11])}<p><b>When two numbers touch, both cards get both.</b> +3 and +2 give each card +5 more, on top of its own numbers.</p></div>
     <div class="howstep">${pairHtml(miniCard('gold', { 5: P_(2), 7: P_(3) }), miniCard('purple', { 3: X_(3), 1: P_(2) }), '+2×3', [21, 12])}<p><b>× multiplies, after all the +.</b> ×2 and ×3 make ×6, whether they touch or both land on one card, so stack them.</p></div>
     <div class="howstep"><p><b>Tap a card to turn it</b> a quarter, in your hand or on the board, to line up numbers. Press and hold a placed card to see its sums.</p></div>
-    <div class="howstep"><div class="chips"><span class="chip" style="border-color:var(--t-blue)">${icon('blue')} Blue card on a blue square: ×2</span></div><p>A crossed-out ×2 means the color doesn’t match.</p></div>
+    <div class="howstep"><div class="chips"><span class="chip" style="border-color:var(--t-blue)">${icon('blue')} Blue card on a blue square: ×2</span><span class="chip" style="border-color:var(--t-gold)">${icon('gold')} Gold card on a +20 gold square: +20</span></div><p>A +20 square adds 20 after all the ×, so it suits a low-scoring card. A crossed-out bonus means the color doesn’t match.</p></div>
     <div class="howstep"><p><b>Stars come from your score.</b> The next target is at the top. One puzzle a day: 3 minutes, one try, same cards for everyone.</p></div>`;
   }
   function showHelp() {
@@ -688,11 +689,13 @@
     const chain = [...inc.filter(e => e.op === 'x').map(e => e.v), ...(p.cm > 1 ? [p.cm] : [])];
     const plusSum = inc.filter(e => e.op === '+').reduce((a, e) => a + e.v, 0);
     const sum = plusSum ? `(${E.ownTotal(ch)} + ${plusSum})` : String(E.ownTotal(ch));
-    let h = chain.length || plusSum ? `<p class="formula">${[sum, ...chain].join(' × ')} = ${p.score}</p>` : '';
+    const flat = p.flat ? ` + ${p.flat}` : '';
+    let h = chain.length || plusSum || flat ? `<p class="formula">${[sum, ...chain].join(' × ')}${flat} = ${p.score}</p>` : '';
     h += '<div class="rows">' + row('Card’s + numbers', E.ownTotal(ch));
     links.forEach((es, from) => h += linkRow(es, from));
     if (cell.type && !match) h += row('Color square', '—', '', 'needs a ' + cell.type + ' card');
     if (p.cm > 1) h += row('Color match', '×' + p.cm, 'm');
+    if (p.flat) h += row('Color match', '+' + p.flat, 'l', 'added last');
     h += row('Score', p.score, '', '', 'tot') + '</div>';
     if (!inc.length) h += `<p class="info-empty">No links yet. Put a card next to this one so their numbers face each other.</p>`;
     openSheet({ title: `${ch.type[0].toUpperCase() + ch.type.slice(1)} card: ${p.score}`, body: h, actions: [{ label: 'Got it', primary: true, fn: onClose }], onDismiss: onClose });
@@ -727,7 +730,7 @@
       Object.assign(miniCard('gold', { 3: P_(2), 5: P_(2) }), { id: 't3' })
     ];
     const board = E.makeBoard(1);
-    board.cells.forEach(c => { c.type = null });
+    board.cells.forEach(c => { c.type = null; c.bonus = 'x' });
     board.cells[4].type = 'gold';
     S.P = { day: 0, seed: 1, chars: cards, board, byId: new Map(cards.map(c => [c.id, c])) };
     S.par = 76; S.best = null; S.tut = 0;

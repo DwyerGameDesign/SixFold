@@ -1,6 +1,7 @@
 /* Sixfold engine. Shared by the web page and the Google Apps Script backend.
    Rules: a card is worth the sum of its + numbers. When two numbers touch, both cards get both:
-   + numbers add, × numbers multiply. A card on a square of its own color has its score doubled.
+   + numbers add, × numbers multiply. A card on a square of its own color has its score doubled,
+   or, on a +20 square, gets +20 after everything else.
    The board is 3 wide by 2 tall, the hand is 8 cards, and any card can be turned a quarter at a time. */
 (function (G) {
   // ---- Daily settings. Change LAUNCH to the day puzzle #1 should be. ----
@@ -12,6 +13,7 @@
   const TYPES = ['blue', 'pink', 'gold', 'purple'];
   const TYPE_WORD = { blue: 'Blue', pink: 'Pink', gold: 'Gold', purple: 'Purple' };
   const COLOR_MULT = 2;
+  const COLOR_PLUS = 20;              // a +20 square adds this after all multiplying
   const SIDES = [1, 3, 5, 7];
   const BOARD_ROWS = ['XXX', 'XXX'];  // 3 wide, 2 tall
   const CELLS = 6, HAND = 8;
@@ -57,14 +59,27 @@
     const comp = shuffle(r, ['big', 'big', 'many', 'many', 'many', 'mult', 'mult', 'mixed']);
     return comp.map((a, i) => makeChar(r, a, 'c' + i));
   }
-  function makeBoard(seed) {
+  // chars: the day's hand. A colored square only ever uses a color some card in the hand has.
+  function makeBoard(seed, chars) {
     const rows = BOARD_ROWS, shapeKey = 'wide';
     const r = mulberry(seed * 31 + shapeKey.charCodeAt(0) * 977 + shapeKey.length);
     const cells = [];
     rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'X') cells.push({ r: y, c: x, type: null }) }));
     const pos = new Map(cells.map((c, i) => [c.r + ',' + c.c, i]));
     const order = shuffle(r, cells.map((_, i) => i));
-    order.slice(0, Math.floor(cells.length / 3)).forEach(i => cells[i].type = pick(r, TYPES));
+    const have = chars ? TYPES.filter(t => chars.some(ch => ch.type === t)) : TYPES;
+    // Same first draw as before, so boards that were already fine don't change; redraw only a color nobody holds.
+    const colored = order.slice(0, Math.floor(cells.length / 3));
+    colored.forEach(i => { let t = pick(r, TYPES); if (!have.includes(t)) t = pick(r, have); cells[i].type = t });
+    // Every colored square is ×2, except that on about half the days one of them is +20 instead.
+    // Own random stream, so adding this left the colors above unchanged.
+    cells.forEach(c => c.bonus = 'x');
+    const rb = mulberry(seed * 131 + 17);
+    if (colored.length > 1 && rb() < .5) cells[pick(rb, colored)].bonus = '+';
+    // About 1 day in 3 gets a third colored square, half the time ×2 and half +20. Own random stream again,
+    // so the first two squares keep their color and bonus.
+    const rt = mulberry(seed * 733 + 5), extra = order[colored.length];
+    if (extra !== undefined && rt() < 1 / 3) { cells[extra].type = pick(rt, have); cells[extra].bonus = rt() < .5 ? '+' : 'x' }
     const pairs = [];
     cells.forEach((c, i) => {
       for (const [dr, dc] of [[0, 1], [1, 0]]) {
@@ -75,6 +90,8 @@
     return { w: rows[0].length, h: rows.length, cells, pos, pairs };
   }
   const colorMatch = (cell, ch) => !!(cell.type && ch && cell.type === ch.type);
+  const isPlusSquare = cell => !!(cell.type && cell.bonus === '+');
+  const bonusText = cell => isPlusSquare(cell) ? '+' + COLOR_PLUS : '×' + COLOR_MULT;
 
   // place: a card id (or null) per square. rot: quarter turns per card id (missing = 0).
   function evaluate(board, byId, place, detail, rot) {
@@ -110,9 +127,10 @@
     let total = 0; const per = [];
     for (let i = 0; i < n; i++) {
       if (!eff[i]) { per.push(null); continue }
-      const cm = colorMatch(cells[i], byId.get(place[i])) ? COLOR_MULT : 1;
-      const sc = pts[i] * mult[i] * cm; total += sc;
-      per.push({ base: base[i], plusIn: plusIn[i], pts: pts[i], mult: mult[i], cm, score: sc });
+      const hit = colorMatch(cells[i], byId.get(place[i])), plusSq = isPlusSquare(cells[i]);
+      const cm = hit && !plusSq ? COLOR_MULT : 1, flat = hit && plusSq ? COLOR_PLUS : 0;
+      const sc = pts[i] * mult[i] * cm + flat; total += sc;
+      per.push({ base: base[i], plusIn: plusIn[i], pts: pts[i], mult: mult[i], cm, flat, score: sc });
     }
     return detail ? { total, per, hits, inc, conSlot, conns: gaps, gaps } : total;
   }
@@ -164,7 +182,7 @@
   }
   const seedForDay = day => 1000 + ((day * 7919) % 9000);
   function puzzle(day) {
-    const seed = seedForDay(day), chars = deal(seed), board = makeBoard(seed);
+    const seed = seedForDay(day), chars = deal(seed), board = makeBoard(seed, chars);
     return { day, seed, chars, board, byId: new Map(chars.map(c => [c.id, c])) };
   }
   // A placement travels as 6 entries, each null or "cN:q" (card c0..c7, turned q quarter turns).
@@ -189,8 +207,8 @@
   const scorePlacement = (day, enc) => { const P = puzzle(day), d = decode(enc); return evaluate(P.board, P.byId, d.place, false, d.rot) };
 
   G.Sixfold = {
-    LAUNCH, TZ, ROUND_MS, GRACE_MS, TYPES, COLOR_MULT, SIDES, CELLS, HAND,
-    mulberry, deal, makeBoard, ownTotal, evaluate, solve, colorMatch, turnSlots, turned,
+    LAUNCH, TZ, ROUND_MS, GRACE_MS, TYPES, COLOR_MULT, COLOR_PLUS, SIDES, CELLS, HAND,
+    mulberry, deal, makeBoard, ownTotal, evaluate, solve, colorMatch, isPlusSquare, bonusText, turnSlots, turned,
     dayFromDateStr, dateStrFromDay, seedForDay, puzzle, encode, decode, cleanPlacement, scorePlacement
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
