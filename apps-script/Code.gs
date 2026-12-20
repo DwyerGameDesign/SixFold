@@ -11,6 +11,7 @@
   const TZ = 'America/New_York';      // the daily puzzle rolls over at midnight here
   const ROUND_MS = 3 * 60 * 1000;     // 3:00 per player
   const GRACE_MS = 5000;              // network grace after the clock hits 0:00
+  const BIG_NUMBERS_FROM = 21;        // puzzle #21 (Dec 21 2026) on, and all practice boards, deal the bigger ×s and uneven + pairs
 
   const TYPES = ['blue', 'pink', 'gold', 'purple'];
   const TYPE_WORD = { blue: 'Blue', pink: 'Pink', gold: 'Gold', purple: 'Purple' };
@@ -56,10 +57,68 @@
     for (const s of SIDES) { const sl = ch.slots[s]; if (sl && sl.op === '+') sum += sl.v }
     return sum;
   }
-  function deal(seed) {
+  function deal(seed, day) {
     const r = mulberry(seed);
     const comp = shuffle(r, ['big', 'big', 'many', 'many', 'many', 'mult', 'mult', 'mixed']);
-    return comp.map((a, i) => makeChar(r, a, 'c' + i));
+    if (!(day >= BIG_NUMBERS_FROM)) return comp.map((a, i) => makeChar(r, a, 'c' + i));
+    return dealBig(r, comp);
+  }
+  // From BIG_NUMBERS_FROM: the three × cards are a ×2, a ×3 or ×4, and a ×4 or ×5, so every hand has a big one.
+  // Each adder card has a profile, and cards of one kind in a hand never share it:
+  //   even:   a set total, numbers close together (two numbers: 9–11, within 2, like 5+5; three: 7–10, within 2, like 4+3+3)
+  //   uneven: a set total, one big number (two numbers: 9–11 with a 1 or 2, like 9+1; three: 7–10, like 7+1+1)
+  //   random: no set total, each number 2–7 (like 7+2 or 6+4+7)
+  // The two two-number cards take 2 of the 3 profiles; the three three-number cards take one each.
+  // No card may be one another card beats outright (see beats).
+  function dealBig(r, comp) {
+    const xs = shuffle(r, [2, ri(r, 3, 4), ri(r, 4, 5)]);
+    const P = v => ({ op: '+', v }), X = v => ({ op: 'x', v });
+    const bigP = shuffle(r, ['even', 'uneven', 'random']).slice(0, 2), manyP = shuffle(r, ['even', 'uneven', 'random']);
+    const cards = comp.map((arch, i) => ({
+      id: 'c' + i, arch, type: pick(r, TYPES),
+      xv: arch === 'mult' || arch === 'mixed' ? xs.pop() : 0,
+      profile: arch === 'big' ? bigP.pop() : arch === 'many' ? manyP.pop() : null
+    }));
+    const fits = (profile, vs) => {
+      const lo = Math.min(...vs), hi = Math.max(...vs), sum = vs.reduce((a, b) => a + b, 0);
+      if (profile === 'even') return hi - lo <= 2;
+      return vs.length === 2 ? lo <= 2 : sum - hi <= 3; // uneven
+    };
+    const adders = (profile, parts) => {
+      if (profile === 'random') return Array.from({ length: parts }, () => ri(r, 2, 7));
+      for (;;) {
+        const total = parts === 2 ? ri(r, 9, 11) : ri(r, 7, 10), vs = []; let left = total;
+        for (let k = 1; k < parts; k++) { const v = ri(r, 1, 9); vs.push(v); left -= v }
+        vs.push(left);
+        if (left >= 1 && left <= 9 && fits(profile, vs)) return vs;
+      }
+    };
+    const numbers = c => {
+      const slots = Array(9).fill(null), sides = shuffle(r, SIDES.slice());
+      if (c.arch === 'big') adders(c.profile, 2).forEach((v, k) => slots[sides[k]] = P(v));
+      if (c.arch === 'many') adders(c.profile, 3).forEach((v, k) => slots[sides[k]] = P(v));
+      if (c.arch === 'mult') { slots[sides[0]] = X(c.xv); slots[sides[1]] = P(ri(r, 2, 6)) }
+      if (c.arch === 'mixed') { slots[sides[0]] = X(c.xv); slots[sides[1]] = P(ri(r, 1, 4)); slots[sides[2]] = P(ri(r, 1, 4)) }
+      slots[4] = { op: 'total' };
+      return slots;
+    };
+    const hand = cards.map(c => ({ id: c.id, arch: c.arch, type: c.type, slots: numbers(c) }));
+    // While one card beats another outright, deal both of them again (each keeps its profile and ×).
+    for (let tries = 0; tries < 500; tries++) {
+      let a = -1, b = -1;
+      for (let i = 0; i < hand.length && a < 0; i++) for (let j = 0; j < hand.length; j++) if (i !== j && beats(hand[j].slots, hand[i].slots)) { a = i; b = j; break }
+      if (a < 0) break;
+      hand[a].slots = numbers(cards[a]); hand[b].slots = numbers(cards[b]);
+    }
+    return hand;
+  }
+  // True if some turn of card b is at least as good as card a on every side: same kind of number, and as big or bigger.
+  function beats(b, a) {
+    for (let q = 0; q < 4; q++) {
+      const t = turnSlots(b, q);
+      if (SIDES.every(s => !a[s] || (t[s] && t[s].op === a[s].op && t[s].v >= a[s].v))) return true;
+    }
+    return false;
   }
   // chars: the day's hand. A colored square only ever uses a color some card in the hand has.
   function makeBoard(seed, chars) {
@@ -184,7 +243,7 @@
   }
   const seedForDay = day => 1000 + ((day * 7919) % 9000);
   function puzzle(day) {
-    const seed = seedForDay(day), chars = deal(seed), board = makeBoard(seed, chars);
+    const seed = seedForDay(day), chars = deal(seed, day), board = makeBoard(seed, chars);
     return { day, seed, chars, board, byId: new Map(chars.map(c => [c.id, c])) };
   }
   // A placement travels as 6 entries, each null or "cN:q" (card c0..c7, turned q quarter turns).
@@ -209,7 +268,7 @@
   const scorePlacement = (day, enc) => { const P = puzzle(day), d = decode(enc); return evaluate(P.board, P.byId, d.place, false, d.rot) };
 
   G.Sixfold = {
-    LAUNCH, TZ, ROUND_MS, GRACE_MS, TYPES, COLOR_MULT, COLOR_PLUS, SIDES, CELLS, HAND,
+    LAUNCH, TZ, ROUND_MS, GRACE_MS, BIG_NUMBERS_FROM, TYPES, COLOR_MULT, COLOR_PLUS, SIDES, CELLS, HAND,
     mulberry, deal, makeBoard, ownTotal, evaluate, solve, colorMatch, isPlusSquare, bonusText, turnSlots, turned,
     dayFromDateStr, dateStrFromDay, seedForDay, puzzle, encode, decode, cleanPlacement, scorePlacement
   };

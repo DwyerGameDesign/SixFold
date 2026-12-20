@@ -744,7 +744,7 @@
     LS.set('sf-tutorial', 1);
     openSheet({
       title: S.tut < TUTORIAL.length - 1 ? 'Tutorial skipped' : 'That’s the game!',
-      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a card to turn it, and drag cards to place, swap or send them back. Press and hold a placed card to see its sums.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
+      body: `<p>A real board has 8 cards and 6 squares, and good scores reach the hundreds, and big × links can push past a thousand. A card with ×2 and ×3 links gets ×6, so stacking × earns the most stars. Tap a card to turn it, and drag cards to place, swap or send them back. Press and hold a placed card to see its sums.</p><p>Today’s puzzle is one try, on a 3-minute clock that can’t be paused. Practice is free.</p>`,
       actions: todayActions('Play today’s puzzle · 3:00').concat({ label: 'Practice first (no clock)', fn: startPractice }),
       onDismiss: () => { S.P = null; boot() }
     });
